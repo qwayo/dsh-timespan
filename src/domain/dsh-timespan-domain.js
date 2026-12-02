@@ -31,6 +31,7 @@ import {
   restoreManualTimerHistory,
   settleManualTimer,
 } from './manual-timer.js'
+import { emptyTimePlan, parseTimePlan, mergeTimePlans, getPlanToday, getPlanSchedules, getPlanReport, checkPlanOverlap, applyTimePlanAction, claimPlanReminders } from './time-plan.js'
 import { DEFAULT_SETTINGS, mergeSettings, normalizeSettings, settingsToIdleMs } from './settings.js'
 import {
   buildCsvExport,
@@ -203,6 +204,33 @@ export function createDshTimespanDomain({ domain, clock }) {
     const nextMeta = { ...meta, timer }
     await domain.global.set(nextMeta)
     return { meta: nextMeta, timer }
+  }
+
+  function currentPlan() { return parseTimePlan(readMeta().timePlan) }
+
+  function planToday() { return getPlanToday(currentPlan(), now()) }
+  function planSchedules() { return getPlanSchedules(currentPlan(), now()) }
+  function planReport(input) { return getPlanReport(currentPlan(), input, now(), currentSettings().weekStartsOn) }
+  function planOverlap(input) { return checkPlanOverlap(currentPlan(), input, now()) }
+
+  async function changePlan(input) {
+    return withWriteLock(async () => {
+      const at = now()
+      const meta = readMeta()
+      const current = parseTimePlan(meta.timePlan)
+      const next = applyTimePlanAction(current, input, at, () => createRecordId('plan', at))
+      if (next !== current) await domain.global.set({ ...meta, timePlan: next })
+      return { today: getPlanToday(next, at), schedules: getPlanSchedules(next, at) }
+    })
+  }
+
+  async function claimReminders() {
+    return withWriteLock(async () => {
+      const meta = readMeta()
+      const result = claimPlanReminders(parseTimePlan(meta.timePlan), now())
+      if (result.items.length > 0) await domain.global.set({ ...meta, timePlan: result.plan })
+      return { items: result.items, sound: normalizeSettings(meta.settings).planSound }
+    })
   }
 
   function readAnalysisState() {
@@ -1280,6 +1308,7 @@ export function createDshTimespanDomain({ domain, clock }) {
             exportedAt, settings, intervals: intervalRows, tasks: taskRows,
             timerHistory: (await readSettledTimer(exportedAt)).timer.history,
             reports: getAnalysisReports(),
+            timePlan: currentPlan(),
           })
         : buildCsvExport({ dayRows: days.rows, durationFormat: settings.durationFormat })
       return {
@@ -1390,10 +1419,12 @@ export function createDshTimespanDomain({ domain, clock }) {
 
       const meta = readMeta()
       const previousBackfill = normalizeBackfillStatus(meta.backfill)
+      const previousPlan = parseTimePlan(meta.timePlan)
       await domain.global.set({
         ...meta,
         settings: currentSettings(),
         timer: emptyManualTimer(),
+        timePlan: emptyTimePlan(),
         // installTime 是插件启用时间，不属于统计数据，清空后保持原值。
         currentBootId: bootId,
         lastHeartbeat: at,
@@ -1416,7 +1447,7 @@ export function createDshTimespanDomain({ domain, clock }) {
           clearedAt: at,
         }),
       })
-      return { clearedAt: at, intervalsRemoved, tasksRemoved }
+      return { clearedAt: at, intervalsRemoved, tasksRemoved, planSchedulesRemoved: previousPlan.schedules.length, planItemsRemoved: previousPlan.items.length }
     })
   }
 
@@ -1454,6 +1485,12 @@ export function createDshTimespanDomain({ domain, clock }) {
       }
       let importedTimerHistory
       let importedReports
+      let importedPlan
+      try {
+        importedPlan = parseTimePlan(payload.timePlan)
+      } catch (error) {
+        throw importValidationError('invalid-time-plan', error.message)
+      }
       try {
         importedTimerHistory = parseManualTimerHistory(payload.timerHistory, payload.lastTimerResult)
       } catch (error) {
@@ -1467,6 +1504,9 @@ export function createDshTimespanDomain({ domain, clock }) {
 
       const at = now()
       const restoreSettings = payload.restoreSettings === true
+      const meta = readMeta()
+      const currentTimePlan = parseTimePlan(meta.timePlan)
+      const mergedTimePlan = mergeTimePlans(currentTimePlan, importedPlan)
 
       // 现有记录的存储键即各自的 id；以此作为「已存在」集合，导入过程中新写入
       // 的键也即时加入，顺带把载荷内部的重复 ID 一并跳过。
@@ -1506,7 +1546,6 @@ export function createDshTimespanDomain({ domain, clock }) {
       dataGeneration += 1
 
       // 设置：默认保留当前值；显式要求恢复时经白名单合并，未知字段被丢弃。
-      const meta = readMeta()
       const settings = restoreSettings
         ? mergeSettings(meta.settings, payload.settings)
         : currentSettings()
@@ -1516,6 +1555,7 @@ export function createDshTimespanDomain({ domain, clock }) {
         ...meta,
         settings,
         timer: restoreManualTimerHistory(timer, importedTimerHistory),
+        timePlan: mergedTimePlan,
         // 照抄 clearData：回填收口为 done + 当前版本，避免下一次 RPC 兜底
         // 触发回填时把刚导入的数据当成需要重扫的历史。
         backfill: normalizeBackfillStatus({
@@ -1569,6 +1609,7 @@ export function createDshTimespanDomain({ domain, clock }) {
         imported: { intervals: importedIntervals, tasks: importedTasks },
         skipped: { intervals: skippedIntervals, tasks: skippedTasks },
         settingsRestored: restoreSettings,
+        plan: { schedules: mergedTimePlan.schedules.length - currentTimePlan.schedules.length, items: mergedTimePlan.items.length - currentTimePlan.items.length },
         dataGeneration,
       }
     })
@@ -2114,6 +2155,12 @@ export function createDshTimespanDomain({ domain, clock }) {
     saveAnalysisReport,
     saveAnalysisRequest,
     getAnalysisRequest,
+    getPlanToday: planToday,
+    getPlanSchedules: planSchedules,
+    getPlanReport: planReport,
+    checkPlanOverlap: planOverlap,
+    changePlan,
+    claimPlanReminders: claimReminders,
     getTimer,
     getRunningTask,
     controlTimer,

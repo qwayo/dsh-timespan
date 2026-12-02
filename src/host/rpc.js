@@ -88,6 +88,18 @@ export function registerDshTimespanRpc(ctx, service, hooks = {}) {
         return clearData()
       case 'importData':
         return importData(payload)
+      case 'getPlanToday':
+        return service.getPlanToday()
+      case 'getPlanSchedules':
+        return service.getPlanSchedules()
+      case 'getPlanReport':
+        return service.getPlanReport(payload)
+      case 'checkPlanOverlap':
+        return service.checkPlanOverlap(payload)
+      case 'changePlan':
+        return service.changePlan(payload)
+      case 'claimPlanReminders':
+        return service.claimPlanReminders()
       case 'getTimer':
         return service.getTimer()
       case 'getRunningTask': {
@@ -331,7 +343,7 @@ export function registerDshTimespanRpc(ctx, service, hooks = {}) {
   function setSettings(payload) {
     if (payload === null || typeof payload !== 'object') throw new Error('setSettings 载荷必须是对象')
     const patch = {}
-    for (const key of ['idleThresholdMinutes', 'weekStartsOn', 'showSubagents', 'durationFormat', 'sidebarShowName', 'sidebarDuration', 'sidebarDotVisible', 'sidebarDotPosition', 'language', 'approximateNoticeDismissed', 'timerPresetMinutes', 'timerSound', 'floatingEnabled', 'floatingShowClock', 'analysisProvider', 'analysisModel']) {
+    for (const key of ['idleThresholdMinutes', 'weekStartsOn', 'showSubagents', 'durationFormat', 'sidebarShowName', 'sidebarDuration', 'sidebarDotVisible', 'sidebarDotPosition', 'language', 'approximateNoticeDismissed', 'timerPresetMinutes', 'timerSound', 'planSound', 'floatingEnabled', 'floatingShowClock', 'analysisProvider', 'analysisModel']) {
       if (Object.hasOwn(payload, key)) patch[key] = payload[key]
     }
     return service.setSettings(patch)
@@ -365,6 +377,7 @@ export function registerDshTimespanRpc(ctx, service, hooks = {}) {
       tasks: payload.tasks,
       lastTimerResult: payload.lastTimerResult,
       timerHistory: payload.timerHistory,
+      timePlan: payload.timePlan,
       reports: payload.reports,
       restoreSettings: payload.restoreSettings,
     })

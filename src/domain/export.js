@@ -57,7 +57,7 @@ export function exportMimeType(format) {
  * 活动计时和分析请求日志不属于备份。
  * @param {{ exportedAt: number, settings: object, intervals: object[], tasks: object[], timerHistory: object[], reports: object }} input
  */
-export function buildJsonExport({ exportedAt, settings, intervals, tasks, timerHistory, reports }) {
+export function buildJsonExport({ exportedAt, settings, intervals, tasks, timerHistory, reports, timePlan }) {
   return JSON.stringify(
     {
       format: EXPORT_FORMAT,
@@ -69,6 +69,7 @@ export function buildJsonExport({ exportedAt, settings, intervals, tasks, timerH
       lastTimerResult: timerHistory[0] ?? null,
       timerHistory,
       reports,
+      timePlan,
     },
     null,
     2,
