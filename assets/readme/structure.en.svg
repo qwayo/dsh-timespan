@@ -60,7 +60,7 @@
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">client.js</text>
       <rect x="804" y="166" width="100" height="26" rx="13" fill="#e7f0fe" stroke="#b9cdf0" stroke-width="1.2"/>
       <text x="854" y="184" text-anchor="middle" font-size="13" fill="#1f4e94">Client half</text>
-      <text x="648" y="220" font-size="18" fill="#42494e">Sidebar · floating timer · five dashboard views</text>
+      <text x="648" y="220" font-size="18" fill="#42494e">Sidebar · reminders · six dashboard views</text>
     </g>
 
     <!-- Connector: entries -> module layer -->
@@ -72,8 +72,8 @@
       <rect x="72" y="270" width="320" height="100" rx="12" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.5"/>
       <text x="88" y="298" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">src/domain/</text>
-      <text x="88" y="326" font-size="18" fill="#42494e">Domain layer · 8 modules</text>
-      <text x="88" y="352" font-size="18" fill="#606568">Statistics and timer rules</text>
+      <text x="88" y="326" font-size="18" fill="#42494e">Domain layer · 9 modules</text>
+      <text x="88" y="352" font-size="18" fill="#606568">Statistics, timer and plans</text>
 
       <rect x="408" y="270" width="270" height="100" rx="12" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.5"/>
       <text x="424" y="298" font-size="20" font-weight="700" fill="#181a1c"
@@ -94,12 +94,12 @@
       <rect x="72" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="88" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">test/</text>
-      <text x="88" y="445" font-size="18" fill="#606568">16 node:test files</text>
+      <text x="88" y="445" font-size="18" fill="#606568">18 node:test files</text>
 
       <rect x="340" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="356" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">docs/adr/</text>
-      <text x="356" y="445" font-size="18" fill="#606568">12 decision records</text>
+      <text x="356" y="445" font-size="18" fill="#606568">13 decision records</text>
 
       <rect x="608" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="624" y="416" font-size="20" font-weight="700" fill="#181a1c"

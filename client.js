@@ -102,8 +102,8 @@ window.__ModuleLoader__.load({
     const RECENT_FIT_GAP_PX = 4
     /** 回填进行时加快轮询，让进度与完成后的数字尽快出现，无需刷新页面。 */
     const BACKFILL_REFRESH_MS = 2_000
-    /** 五个同级视图；tab 顺序即键盘左右方向键的顺序。 */
-    const VIEWS = ['overview', 'trend', 'details', 'analysis', 'settings']
+    /** 同级视图的排列也是键盘左右方向键的顺序。 */
+    const VIEWS = ['overview', 'trend', 'details', 'analysis', 'plan', 'settings']
     /** 视图入场 180ms、退场 120ms；减少动效时直接到位。 */
     const VIEW_ENTER_MS = 180
     const VIEW_EXIT_MS = 120
@@ -115,6 +115,8 @@ window.__ModuleLoader__.load({
     const FOCUS_TRANSITION_MS = 240
     /** 条状图首屏的 SVG 视图高度；柱高与网格按它重新计算，而不是拉伸普通卡片。 */
     const TREND_FOCUS_HEIGHT = 360
+    /** 为首屏柱组围绕基线纵向放大留出顶部空间。 */
+    const TREND_FOCUS_TOP_INSET = 24
     /** 首屏主指标：五个可切换的时长项，持久化在浏览器本地设置；非法值回落今日在线时长。 */
     const HERO_METRIC_KEY = 'dsh-timespan.heroMetric.v2'
     /** 旧键只读不写：迁移旧默认「今日活跃」到新的「今日在线」。 */
@@ -136,7 +138,7 @@ window.__ModuleLoader__.load({
 
     const zh = {
       title: 'TimeSpan',
-      brandMark: 'TimeSpan 标识：点按重组，按住部件可拖动',
+      brandMark: '播放 TimeSpan 标识动效',
 
       todayActive: '今日活跃时长',
       todayOnline: '今日在线时长',
@@ -208,6 +210,10 @@ window.__ModuleLoader__.load({
       tabDetails: '会话',
       tabSettings: '设置',
       tabAnalysis: '回顾',
+      tabPlan: '计划',
+      planModuleUnavailable: '计划界面加载失败',
+      importPlanSchedules: '计划安排',
+      importPlanItems: '计划事项记录',
       tabsLabel: 'TimeSpan 页面',
       recentSessions: '最近会话',
       recentSessionsHint: '按最近活动时间排序',
@@ -238,7 +244,7 @@ window.__ModuleLoader__.load({
       activeDaysLabel: '活跃天数',
       searchPlaceholder: '搜索工作区或会话',
       detailsEmpty: '没有匹配的工作区或会话',
-      settingsPageTitle: '仪表盘设置',
+      detailsClearFilters: '清除筛选',
       settingsSectionAppearance: '外观与配色',
       settingsAppearanceHint: '切换后立即生效，只影响本机的显示',
       settingsAppearanceLocal: '仅本机',
@@ -337,7 +343,7 @@ window.__ModuleLoader__.load({
       settingsFloatingEnabled: '显示会话悬浮窗',
       settingsFloatingEnabledHint: '关闭只隐藏悬浮窗，计时和到期提醒继续运行。',
       settingsFloatingClock: '增加指针时钟',
-      settingsFloatingHint: '默认位于会话右上角、标题栏下方。收起时是一枚无框时钟，悬停显示当前时间并点亮图标，点按展开；不会自动收起或吸附边缘，右键可退出。',
+      settingsFloatingHint: '悬停看时间，点按展开，拖动可调整位置。',
       commandGroupStats: '查时长',
       commandSessionStats: '本会话累计',
       commandTodayStats: '今日统计',
@@ -355,8 +361,9 @@ window.__ModuleLoader__.load({
       settingsTimerPreset: '默认倒计时',
       settingsTimerPresetHint: '用于 /timespan 菜单和计时面板的初始时长',
       settingsTimerPresetInvalid: '请输入 1–10,080 分钟的整数',
-      settingsTimerSound: '播放提示音',
-      settingsTimerSoundHint: '倒计时结束时播放短提示音。',
+      settingsChimesTitle: '提示音',
+      settingsTimerChime: '倒计时结束',
+      settingsPlanChime: '计划开始',
       settingsAnalysisTitle: '分析模型',
       settingsAnalysisHint: '使用 DSH 已配置的模型，独立于会话模型',
       analysisProvider: 'Provider',
@@ -372,6 +379,9 @@ window.__ModuleLoader__.load({
       analysisSavedModelMissing: '当前模型暂不可用，已保留选择。',
       analysisTitle: '时间回顾',
       analysisEmpty: '生成报告，查看这个周期的时间分配和会话进展。',
+      reviewScopePreview: '所选会话概况',
+      reviewSourceCount: '范围内会话',
+      reviewPreviewNeedsModel: '选好分析模型后，即可生成这段时间的回顾。',
       analysisLoading: '正在读取分析报告',
       analysisReadError: '分析状态读取失败，已保留加载到的报告。',
       analysisReadEmptyError: '分析状态读取失败，请重试。',
@@ -635,17 +645,17 @@ window.__ModuleLoader__.load({
       sidebarDurationTask: '任务时长',
       settingsLanguageLabel: '界面语言',
       settingsLanguageHint: '仅切换 TimeSpan 的语言，不影响 DSH',
-      settingsSave: '保存设置',
       settingsSaving: '正在保存…',
-      settingsSaved: '已保存，统计已按新设置更新',
       settingsLoadError: '无法读取设置，请重试',
       settingsRetry: '重试',
       settingsSaveError: '设置保存失败，请重试',
       settingsSectionGeneral: '统计口径',
       settingsSectionDisplay: '明细展示',
+      settingsHelp: '说明',
+      settingsGroupData: '数据管理',
       settingsSectionBasics: '统计与显示',
       settingsSectionFormat: '数字格式',
-      settingsFormatHint: '选择后整页立即预览并自动保存，刷新后沿用已保存的格式',
+      settingsFormatHint: '换格式会更新侧栏效果并自动保存',
       settingsFormatShared: '侧栏、概览、趋势、会话与导出共用这一格式',
       formatHintHms: '时:分:秒',
       formatHintShort: '紧凑单位',
@@ -654,7 +664,6 @@ window.__ModuleLoader__.load({
       formatHintPadded: '补零时钟',
       formatHintDecimal: '小数小时',
       formatDecimalDetail: '小数小时 · 四舍五入至两位小数',
-      formatPreviewLabel: '预览 · 2:48:16 显示为',
       settingsResetTitle: '初始化设置',
       settingsResetHint: '将界面、统计、分析模型与提示音设置恢复为默认值。统计、计时和报告会保留。',
       settingsResetButton: '恢复初始设置',
@@ -666,8 +675,8 @@ window.__ModuleLoader__.load({
       settingsResetError: '恢复初始设置失败，请重试',
       settingsSectionNotices: '通知记录',
       settingsNoticesHint: '保留每次历史任务回填的完成记录，旧会话任务缺失时可重新扫描；在线和活跃从插件启用时开始记录，历史只回填任务时长',
-      dataTitle: '数据管理',
-      dataHint: 'JSON 备份包含统计、设置、计时历史和 AI 报告；CSV 只导出每日统计',
+      dataTitle: '备份与清空',
+      dataHint: 'JSON 可备份统计、设置、计时历史、回顾和计划。CSV 仅导出每日统计。',
       exportJson: '导出 JSON',
       exportCsv: '导出 CSV',
       exporting: '正在导出…',
@@ -676,7 +685,7 @@ window.__ModuleLoader__.load({
       exportError: '导出失败，请重试',
       clearData: '清空全部数据',
       clearStepTitle: '确认清空？',
-      clearStepHint: '清空会停止当前计时，删除本机的统计、计时历史和 AI 报告。设置与 DSH 会话日志会保留。此操作无法撤销。',
+      clearStepHint: '清空会停止当前计时，删除本机的统计、计时历史、时间计划和 AI 报告。设置与 DSH 会话日志会保留。此操作无法撤销。',
       clearConfirm: '确认清空',
       clearCancel: '取消',
       clearing: '正在清空…',
@@ -688,7 +697,6 @@ window.__ModuleLoader__.load({
       approximateShowRestored: '已重新开启近似记录说明',
       approximateShowNoData: '已重新开启；当前没有近似记录，所以提示条暂时不会出现',
       approximateShowError: '操作失败，请稍后重试',
-      savedBadge: '已保存',
       importData: '导入备份',
       importHint: '按 ID 合并统计；计时记录和各周期报告只填补本机空缺，当前计时保持不变。',
       importInvalid: '这不是有效的 dsh-timespan 备份（需要 format 为 dsh-timespan-export 或 chronoscope-export 且 version 为 1）。',
@@ -709,7 +717,7 @@ window.__ModuleLoader__.load({
 
     const en = {
       title: 'TimeSpan',
-      brandMark: 'TimeSpan mark: click to reassemble, drag a piece',
+      brandMark: 'Animate the TimeSpan mark',
 
       todayActive: 'Active today',
       todayOnline: 'Online today',
@@ -781,6 +789,10 @@ window.__ModuleLoader__.load({
       tabDetails: 'Sessions',
       tabSettings: 'Settings',
       tabAnalysis: 'Review',
+      tabPlan: 'Plan',
+      planModuleUnavailable: 'Could not load the plan interface',
+      importPlanSchedules: 'Schedules',
+      importPlanItems: 'Plan item records',
       tabsLabel: 'TimeSpan pages',
       recentSessions: 'Recent sessions',
       recentSessionsHint: 'Ordered by last activity',
@@ -811,7 +823,7 @@ window.__ModuleLoader__.load({
       activeDaysLabel: 'Active days',
       searchPlaceholder: 'Search workspaces or sessions',
       detailsEmpty: 'No matching workspaces or sessions',
-      settingsPageTitle: 'Dashboard settings',
+      detailsClearFilters: 'Clear filters',
       settingsSectionAppearance: 'Appearance and colors',
       settingsAppearanceHint: 'Display changes apply immediately in this browser only',
       settingsAppearanceLocal: 'This device',
@@ -910,7 +922,7 @@ window.__ModuleLoader__.load({
       settingsFloatingEnabled: 'Show conversation timer',
       settingsFloatingEnabledHint: 'Hiding the window keeps timing and completion reminders running.',
       settingsFloatingClock: 'Include analog clock',
-      settingsFloatingHint: 'Starts at the top right below the conversation header. Collapsed, it is a borderless clock: hover for the current time, click to open. It never collapses or docks on its own; right-click to exit.',
+      settingsFloatingHint: 'Hover for the time, click to open, or drag to reposition.',
       commandGroupStats: 'Time stats',
       commandSessionStats: 'This session',
       commandTodayStats: "Today's stats",
@@ -928,8 +940,9 @@ window.__ModuleLoader__.load({
       settingsTimerPreset: 'Default countdown',
       settingsTimerPresetHint: 'Used as the starting duration in the /timespan menu and timer panel',
       settingsTimerPresetInvalid: 'Enter a whole number from 1 to 10,080 minutes',
-      settingsTimerSound: 'Play chime',
-      settingsTimerSoundHint: 'Play a short sound when a countdown finishes.',
+      settingsChimesTitle: 'Chimes',
+      settingsTimerChime: 'Countdown ends',
+      settingsPlanChime: 'Plan starts',
       settingsAnalysisTitle: 'Analysis model',
       settingsAnalysisHint: 'Use a model configured in DSH, independently of your session model',
       analysisProvider: 'Provider',
@@ -945,6 +958,9 @@ window.__ModuleLoader__.load({
       analysisSavedModelMissing: 'The selected model is unavailable. Your selection was kept.',
       analysisTitle: 'Time review',
       analysisEmpty: 'Generate a report on time allocation and session progress for this period.',
+      reviewScopePreview: 'Selected sessions',
+      reviewSourceCount: 'Sessions in range',
+      reviewPreviewNeedsModel: 'Choose an analysis model to generate a review for this period.',
       analysisLoading: 'Reading analysis reports',
       analysisReadError: 'Could not refresh the analysis. The loaded report is still shown.',
       analysisReadEmptyError: 'Could not read the analysis status. Try again.',
@@ -1208,17 +1224,17 @@ window.__ModuleLoader__.load({
       sidebarDurationTask: 'Task',
       settingsLanguageLabel: 'Interface language',
       settingsLanguageHint: 'Change TimeSpan’s language without changing DSH',
-      settingsSave: 'Save settings',
       settingsSaving: 'Saving…',
-      settingsSaved: 'Saved; statistics now use the new settings',
       settingsLoadError: 'Unable to read settings; please retry',
       settingsRetry: 'Retry',
       settingsSaveError: 'Could not save settings; please retry',
       settingsSectionGeneral: 'Counting rules',
       settingsSectionDisplay: 'Detail display',
+      settingsHelp: 'Help',
+      settingsGroupData: 'Data',
       settingsSectionBasics: 'Counting and display',
       settingsSectionFormat: 'Number format',
-      settingsFormatHint: 'Preview the format immediately and save it automatically for future visits',
+      settingsFormatHint: 'Changing the format updates the sidebar preview and saves automatically',
       settingsFormatShared: 'The sidebar, overview, trend, sessions and exports all use this format',
       formatHintHms: 'Hours:minutes:seconds',
       formatHintShort: 'Compact units',
@@ -1227,7 +1243,6 @@ window.__ModuleLoader__.load({
       formatHintPadded: 'Padded clock',
       formatHintDecimal: 'Decimal hours',
       formatDecimalDetail: 'Decimal hours · rounded to two decimal places',
-      formatPreviewLabel: 'Preview · 2:48:16 shows as',
       settingsResetTitle: 'Initial settings',
       settingsResetHint: 'Restore the interface, tracking, analysis model and chime settings to their defaults. Statistics, timers and reports are kept.',
       settingsResetButton: 'Restore initial settings',
@@ -1239,8 +1254,8 @@ window.__ModuleLoader__.load({
       settingsResetError: 'Could not restore initial settings; please retry',
       settingsSectionNotices: 'Notifications',
       settingsNoticesHint: 'Review completed backfills or rescan when older session tasks are missing; online and active time start at plugin enablement, while history only backfills task time',
-      dataTitle: 'Data',
-      dataHint: 'JSON backs up statistics, settings, timer history and reports; CSV exports daily totals',
+      dataTitle: 'Backup and cleanup',
+      dataHint: 'JSON backs up statistics, settings, timer history, reviews and plans. CSV exports daily totals only.',
       exportJson: 'Export JSON',
       exportCsv: 'Export CSV',
       exporting: 'Exporting…',
@@ -1249,7 +1264,7 @@ window.__ModuleLoader__.load({
       exportError: 'Export failed; please retry',
       clearData: 'Clear all data',
       clearStepTitle: 'Clear everything?',
-      clearStepHint: 'This stops the current timer and deletes local statistics, timer history and AI reports. Settings and DSH session logs are kept. This cannot be undone.',
+      clearStepHint: 'This stops the current timer and deletes local statistics, timer history, time plans and AI reports. Settings and DSH session logs are kept. This cannot be undone.',
       clearConfirm: 'Confirm clear',
       clearCancel: 'Cancel',
       clearing: 'Clearing…',
@@ -1261,7 +1276,6 @@ window.__ModuleLoader__.load({
       approximateShowRestored: 'The approximate-record note is enabled again',
       approximateShowNoData: 'Enabled again; there are no approximate records, so the banner will not appear yet',
       approximateShowError: 'Could not update the setting; please retry',
-      savedBadge: 'Saved',
       importData: 'Import backup',
       importHint: 'Statistics merge by ID; timer results and reports fill empty slots, and the current timer keeps running.',
       importInvalid: 'This is not a valid dsh-timespan backup (format must be dsh-timespan-export or chronoscope-export and version must be 1).',
@@ -1349,22 +1363,12 @@ window.__ModuleLoader__.load({
       return `client_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
     }
 
-    /**
-     * 品牌标识由四块组成：左括号、右括号、长斜线和短斜线。
-     * 每块单独成组，交互层可以只移动被按住的那一块；静态场景仍是一整枚图标。
-     */
-    function DshTimespanIcon({ size = 16, partTransforms = null } = {}) {
+    /** 原有括号与分段斜线作为完整标识渲染。 */
+    function DshTimespanIcon({ size = 16 } = {}) {
       const gradient = `timespan-logo-${React.useId()}`
       const bracket = 'M9 2.75H6.75A4.75 4.75 0 0 0 2 7.5v9a4.75 4.75 0 0 0 4.75 4.75H9q.4 0 .4-.4v-2.3q0-.4-.4-.4H6.95a1.85 1.85 0 0 1-1.85-1.85V7.7a1.85 1.85 0 0 1 1.85-1.85H9q.4 0 .4-.4v-2.3q0-.4-.4-.4Z'
       const accent = `url(#${gradient})`
-      const part = (name, child) => h('g', {
-        key: name,
-        className: `cs-logo-part cs-logo-part-${name}`,
-        'data-logo-part': name,
-        style: partTransforms?.[name]
-          ? { transform: `translate(${partTransforms[name].x}px, ${partTransforms[name].y}px)` }
-          : undefined,
-      }, child)
+      const part = (name, path) => h('g', { className: `cs-logo-${name}` }, h('path', path))
       return h('svg', {
         className: 'dsh-timespan-nav-icon', width: size, height: size,
         viewBox: '0 0 24 24', 'aria-hidden': true,
@@ -1372,74 +1376,34 @@ window.__ModuleLoader__.load({
       h('defs', null, h('linearGradient', { id: gradient, x2: '0', y2: '1', colorInterpolation: 'linearRGB' },
         h('stop', { stopColor: 'var(--cs-logo-top, #be7766)' }),
         h('stop', { offset: '1', stopColor: 'var(--cs-logo-bottom, #844033)' }))),
-      part('left', h('path', { d: bracket, fill: 'var(--cs-logo-ink, #30302b)' })),
-      part('right', h('path', { d: bracket, transform: 'translate(24) scale(-1 1)', fill: accent })),
-      part('slash', h('path', { d: 'M6.1 13.05q0-.45.45-.59l7.98-2.57q.33-.11.19.21l-.63 1.58q-.13.33-.46.44l-6.88 2.21q-.65.21-.65-.44Z', fill: 'var(--cs-logo-ink, #30302b)' })),
-      part('spark', h('path', { d: 'M15.49 9.94q.1-.26.37-.35l1.54-.49q.7-.22.7.52v.81q0 .45-.44.59l-2.54.81q-.29.09-.17-.2Z', fill: accent })))
+      part('start', { d: bracket, fill: 'var(--cs-logo-ink, #30302b)' }),
+      part('end', { d: bracket, transform: 'translate(24) scale(-1 1)', fill: accent }),
+      part('slash', { d: 'M6.1 13.05q0-.45.45-.59l7.98-2.57q.33-.11.19.21l-.63 1.58q-.13.33-.46.44l-6.88 2.21q-.65.21-.65-.44Z', fill: 'var(--cs-logo-ink, #30302b)' }),
+      part('spark', { d: 'M15.49 9.94q.1-.26.37-.35l1.54-.49q.7-.22.7.52v.81q0 .45-.44.59l-2.54.81q-.29.09-.17-.2Z', fill: accent }))
     }
 
-    /**
-     * 顶栏品牌标识：悬停时四块轻轻分开，按住任意一块可以把它拖离原位，松手弹回；
-     * 点按或键盘触发时四块小幅错位后重新拼好。拖动只在标识内部生效，不改变页面布局。
-     */
+    /** 两段斜线共用一个轴心，括号在拨动之后跟上。 */
     function BrandMark({ size = 36, label = '' } = {}) {
-      const [drag, setDrag] = React.useState(null)
-      const [burst, setBurst] = React.useState(false)
-      const dragRef = React.useRef(null)
-      const suppressClickRef = React.useRef(false)
-      const partTransforms = drag ? { [drag.part]: { x: drag.x, y: drag.y } } : null
-
-      const finishDrag = (event, moved) => {
-        const state = dragRef.current
-        if (!state || state.id !== event.pointerId) return
-        dragRef.current = null
-        setDrag(null)
-        suppressClickRef.current = moved
-        // pointerdown 阻止了默认行为，部分环境不会再派发 click；未拖动时在这里直接播重组。
-        if (!moved && !prefersReducedMotion()) setBurst(true)
-        if (event.currentTarget?.hasPointerCapture?.(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        }
-      }
-
       return h('button', {
         type: 'button',
-        className: `cs-mark${drag ? ' is-logo-dragging' : ''}${burst ? ' is-bursting' : ''}`,
+        className: 'cs-mark',
         'aria-label': label || undefined,
         title: label || undefined,
-        onPointerDown: (event) => {
-          if (event.button !== 0 || event.isPrimary === false) return
-          const part = event.target?.closest?.('[data-logo-part]')?.getAttribute?.('data-logo-part')
-          if (!part) return
-          event.preventDefault?.()
-          suppressClickRef.current = false
-          event.currentTarget?.setPointerCapture?.(event.pointerId)
-          dragRef.current = { id: event.pointerId, part, x: event.clientX, y: event.clientY, moved: false }
+        draggable: false,
+        onClick: (event) => {
+          if (prefersReducedMotion()) return
+          const icon = event.currentTarget.querySelector('.dsh-timespan-nav-icon')
+          const id = 'cs-logo-tick'
+          if (!icon?.animate || icon.getAnimations?.().some((animation) => animation.id === id)) return
+          icon.animate([
+            { '--cs-logo-sweep': '0deg', '--cs-logo-bracket-shift': '0', easing: 'cubic-bezier(.18,.7,.28,1)' },
+            { '--cs-logo-sweep': '31deg', '--cs-logo-bracket-shift': '0', offset: .12, easing: 'cubic-bezier(.18,.72,.32,1)' },
+            { '--cs-logo-sweep': '69deg', '--cs-logo-bracket-shift': '1', offset: .34, easing: 'ease-out' },
+            { '--cs-logo-sweep': '66deg', '--cs-logo-bracket-shift': '.93', offset: .43, easing: 'cubic-bezier(.45,0,.24,1)' },
+            { '--cs-logo-sweep': '0deg', '--cs-logo-bracket-shift': '0' },
+          ], { id, duration: 440 })
         },
-        onPointerMove: (event) => {
-          const state = dragRef.current
-          if (!state || state.id !== event.pointerId) return
-          const dx = event.clientX - state.x
-          const dy = event.clientY - state.y
-          if (!state.moved && Math.hypot(dx, dy) < 3) return
-          state.moved = true
-          // 标识很小，拖离距离收在 6 个用户单位内，松手后由弹簧过渡归位。
-          const distance = Math.hypot(dx, dy)
-          const scale = distance > 6 ? 6 / distance : 1
-          setDrag({ part: state.part, x: +(dx * scale).toFixed(1), y: +(dy * scale).toFixed(1) })
-        },
-        onPointerUp: (event) => finishDrag(event, dragRef.current?.moved === true),
-        onPointerCancel: (event) => finishDrag(event, true),
-        onLostPointerCapture: (event) => { if (dragRef.current) finishDrag(event, true) },
-        onClick: () => {
-          if (suppressClickRef.current) { suppressClickRef.current = false; return }
-          if (!prefersReducedMotion() && !burst) setBurst(true)
-        },
-        onAnimationEnd: (event) => {
-          const name = event?.animationName ?? ''
-          if (!name || String(name).startsWith('cs-logo-burst')) setBurst(false)
-        },
-      }, h(DshTimespanIcon, { size, partTransforms }))
+      }, h(DshTimespanIcon, { size }))
     }
 
     const APPEARANCE_ICONS = {
@@ -1549,6 +1513,31 @@ window.__ModuleLoader__.load({
         return h('svg', common,
           h('circle', { cx: 8, cy: 8, r: 5.5 }),
           h('path', { d: 'M8 4.7V8l2.2 1.4' }))
+      }
+      if (name === 'help') {
+        return h('svg', common,
+          h('path', { d: 'M4 3h8a2 2 0 0 1 2 2v4.25a2 2 0 0 1-2 2H7.3l-3 2.1v-2.1H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z' }),
+          h('path', { d: 'M5.3 6h5.4M5.3 8.3h3.65' }))
+      }
+      if (name === 'calendar') {
+        return h('svg', common, h('rect', { x: 2.1, y: 3, width: 11.8, height: 10.2, rx: 2 }),
+          h('path', { d: 'M5.2 1.9v2.3m5.6-2.3v2.3M2.1 6.3h11.8m-8.4 3.2h.1m2.4 0h2.4' }))
+      }
+      if (name === 'chime') {
+        return h('svg', common,
+          h('path', { d: 'M8 2.8V2m-5 9.3c0-1.2 1.4-1.5 1.4-3.9V6.5a3.6 3.6 0 1 1 7.2 0v.9c0 2.4 1.4 2.7 1.4 3.9zM6.7 13.2a1.45 1.45 0 0 0 2.6 0' }))
+      }
+      if (name === 'plus') return h('svg', common, h('path', { d: 'M8 3.2v9.6M3.2 8h9.6' }))
+      if (name === 'edit') return h('svg', common,
+        h('path', { d: 'm10.6 2.7 2.7 2.7m-10.6 8 .6-3.2 7.8-7.8a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.9 7.9z' }))
+      if (name === 'more') return h('svg', { ...common, fill: 'currentColor', stroke: 'none' },
+        ...[4, 8, 12].map((cx) => h('circle', { key: cx, cx, cy: 8, r: 1.05 })))
+      if (name === 'cancel-slot') return h('svg', common,
+        h('circle', { cx: 8, cy: 8, r: 5.3 }), h('path', { d: 'M5.6 8h4.8' }))
+      if (name === 'stop-repeat') return h('svg', common, h('path', { d: 'M3 6V5.5a2 2 0 0 1 2-2h7.8m-2-2 2 2-2 2M13 10v.5a2 2 0 0 1-2 2H3.2m2 2-2-2 2-2M5 11l6-6' }))
+      if (name === 'chevron-up') return h('svg', common, h('path', { d: 'm4 10 4-4 4 4' }))
+      if (name === 'chevron-left' || name === 'chevron-right') {
+        return h('svg', common, h('path', { d: name === 'chevron-left' ? 'm10 4-4 4 4 4' : 'm6 4 4 4-4 4' }))
       }
       if (name === 'resume') {
         return h('svg', common, h('path', { d: 'M5.4 3.8 12.2 8l-6.8 4.2z', fill: 'currentColor', strokeWidth: 1.2 }))
@@ -1977,7 +1966,7 @@ window.__ModuleLoader__.load({
 
     let heatRangeIdSequence = 0
 
-    /** 单月图标：月份数字直接作为图形，软底片把数字收成一张小月卡。 */
+    /** 单月在触发器中显示在日历页上，菜单内直接读月份名称。 */
     function heatMonthGlyph(month, size) {
       const digits = String(month)
       return h('svg', {
@@ -1985,73 +1974,39 @@ window.__ModuleLoader__.load({
         className: 'heat-range-glyph is-month', 'data-range': String(month),
       },
       h('rect', {
-        className: 'heat-range-month-tile',
-        x: 2.25, y: 2.25, width: 15.5, height: 15.5, rx: 4.4,
-        fill: 'currentColor', opacity: .09,
+        className: 'heat-range-month-page', x: 3, y: 4.1, width: 14, height: 13.2, rx: 2.4,
+        stroke: 'currentColor', strokeWidth: 1.25,
       }),
+      h('path', { d: 'M6.7 2.7v2.8m6.6-2.8v2.8M3 7.2h14', stroke: 'currentColor', strokeWidth: 1.25, strokeLinecap: 'round' }),
       h('text', {
         className: 'heat-range-month-number',
-        x: 10, y: 13.35, textAnchor: 'middle',
-        fontSize: digits.length > 1 ? 8.9 : 11.8, fontWeight: 650,
+        x: 10, y: 14.55, textAnchor: 'middle',
+        fontSize: digits.length > 1 ? 7.1 : 8, fontWeight: 650,
         fill: 'currentColor',
       }, digits))
     }
 
-    // 跨度用「一年中的占比」表达：3 个月四分之一圈、6 个月半圈、全年整圈。
-    // 圈宽固定，跨得再长也不会堆出密集的柱子。
-    const HEAT_SPAN_SWEEP = { '3m': 90, '6m': 180, year: 360 }
-    const HEAT_SPAN_RING = { center: 10, radius: 6.4, stroke: 2.2 }
-
-    /** 12 点起顺时针的极坐标；0° 在正上方，便于用扫过角度表示覆盖月数。 */
-    function heatSpanPoint(degrees, radius = HEAT_SPAN_RING.radius) {
-      const radians = (degrees - 90) * Math.PI / 180
-      return {
-        x: HEAT_SPAN_RING.center + Math.cos(radians) * radius,
-        y: HEAT_SPAN_RING.center + Math.sin(radians) * radius,
-      }
-    }
-
-    /** 跨度图标：12 点起顺时针扫过 1/4、1/2 或整圈，底下留一圈很淡的全年轨道。 */
+    /** 用圆形周期及扇区区分一季、半年和全年。 */
     function heatSpanGlyph(kind, size) {
-      const sweep = HEAT_SPAN_SWEEP[kind] ?? HEAT_SPAN_SWEEP['3m']
-      const { center, radius, stroke } = HEAT_SPAN_RING
-      const start = heatSpanPoint(0)
-      const end = heatSpanPoint(sweep)
-      const track = h('circle', {
-        className: 'heat-range-span-track', cx: center, cy: center, r: radius,
-        stroke: 'currentColor', strokeWidth: stroke, fill: 'none', opacity: .14,
-      })
-      const arc = sweep >= 360
-        ? h('circle', {
-            className: 'heat-range-span-arc', cx: center, cy: center, r: radius,
-            stroke: 'currentColor', strokeWidth: stroke, fill: 'none',
-          })
-        : h('path', {
-            className: 'heat-range-span-arc',
-            d: `M${start.x.toFixed(2)} ${start.y.toFixed(2)}` +
-              `A${radius} ${radius} 0 ${sweep > 180 ? 1 : 0} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`,
-            stroke: 'currentColor', strokeWidth: stroke, strokeLinecap: 'round', fill: 'none',
-          })
+      const sector = kind === '3m' ? 'M10 10V4.5a5.5 5.5 0 0 1 5.5 5.5Z'
+        : kind === '6m' ? 'M10 4.5a5.5 5.5 0 0 1 0 11Z' : null
       return h('svg', {
         viewBox: '0 0 20 20', width: size, height: size, fill: 'none', 'aria-hidden': true,
         className: 'heat-range-glyph is-span', 'data-range': String(kind),
-      }, track, arc)
+      },
+      h('circle', { cx: 10, cy: 10, r: 7.6, stroke: 'currentColor', strokeWidth: 1.25 }),
+      sector ? h('path', { d: sector, fill: 'currentColor' })
+        : h('circle', { cx: 10, cy: 10, r: 5.5, fill: 'currentColor' }))
     }
 
-    /**
-     * 范围图标换了两套直接表意的语言：单月用阿拉伯数字小月卡，跨度用一年中的占比环。
-     * 数字回答「哪个月」，四分之一／半／整圈回答「覆盖多长」；不再用日历填补，也不会随月数变密。
-     */
     function heatRangeGlyph(kind, size = 18) {
       const normalized = normalizeHeatRangeValue(kind)
       return typeof normalized === 'number' ? heatMonthGlyph(normalized, size) : heatSpanGlyph(normalized, size)
     }
 
     /**
-     * 热力图范围选择器：卡片右上角只留一枚范围图标，菜单分「跨度」与「单月」两组卡片。
-     * 单月图标直接显示阿拉伯数字，跨度图标用四分之一／半／整圈表达覆盖比例；
-     * 选中项用品牌色边框与浅底表达，不再使用日历格或对勾。
-     * 键盘沿用统一下拉的 roving activeIndex，焦点始终留在触发器上。
+     * 热力图范围选择器：从时间轴右侧显示覆盖长度，单月按季度分行。
+     * 使用组合框的活动项管理键盘和读屏焦点。
      */
     function HeatRangePicker({ value, t, onSelectRange, hoverTip = null }) {
       const normalized = normalizeHeatRangeValue(value)
@@ -2082,7 +2037,7 @@ window.__ModuleLoader__.load({
       }, [open])
 
       // 菜单固定到视口，向上弹出；空间不足时由统一夹取翻到下方。
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
         if (!open || typeof window === 'undefined') return undefined
         const trigger = triggerRef.current
         const menu = menuRef.current
@@ -2101,8 +2056,10 @@ window.__ModuleLoader__.load({
         }
         place()
         if (typeof window.addEventListener === 'function') window.addEventListener('resize', place)
+        if (typeof window.addEventListener === 'function') window.addEventListener('scroll', place, true)
         return () => {
           if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', place)
+          if (typeof window.removeEventListener === 'function') window.removeEventListener('scroll', place, true)
         }
       }, [open])
 
@@ -2114,7 +2071,8 @@ window.__ModuleLoader__.load({
       const choose = (option) => {
         setOpen(false)
         if (String(option.value) !== String(normalized)) onSelectRange?.(option.value)
-        triggerRef.current?.focus?.()
+        triggerRef.current?.focus?.({ preventScroll: true })
+        hoverTip?.hide?.()
       }
       const onKeyDown = (event) => {
         const key = event.key
@@ -2129,10 +2087,13 @@ window.__ModuleLoader__.load({
           if (open) setOpen(false)
           return
         }
-        if (key === 'ArrowDown' || key === 'ArrowUp') {
+        if (key === 'ArrowDown' || key === 'ArrowUp' || (open && (key === 'ArrowLeft' || key === 'ArrowRight'))) {
           event.preventDefault()
           if (!open) openMenu()
-          else setActiveIndex((index) => nextSelectIndex(options, index, key === 'ArrowDown' ? 1 : -1))
+          else {
+            const step = { ArrowDown: 3, ArrowUp: -3, ArrowRight: 1, ArrowLeft: -1 }[key]
+            setActiveIndex((index) => nextSelectIndex(options, index, step))
+          }
           return
         }
         if (key === 'Home' || key === 'End') {
@@ -2149,7 +2110,7 @@ window.__ModuleLoader__.load({
       }
 
       const tile = (option, index) => {
-        const kind = typeof option.value === 'number' ? 'month' : option.value
+        const isMonth = typeof option.value === 'number'
         const isSelected = String(option.value) === String(normalized)
         return h('button', {
           key: option.key,
@@ -2158,12 +2119,11 @@ window.__ModuleLoader__.load({
           role: 'option',
           tabIndex: -1,
           'aria-selected': isSelected,
-          className: `heat-range-tile${kind === 'month' ? ' is-month' : ' is-span'}${isSelected ? ' is-on' : ''}${index === activeIndex ? ' is-active' : ''}`,
+          className: `heat-range-tile${isMonth ? ' is-month' : ' is-span'}${isSelected ? ' is-on' : ''}${index === activeIndex ? ' is-active' : ''}`,
           onMouseEnter: () => setActiveIndex(index),
           onClick: () => choose(option),
         },
-          h('span', { key: 'glyph', className: 'heat-range-tile-glyph' },
-            heatRangeGlyph(option.value, kind === 'month' ? 18 : 20)),
+          isMonth ? null : h('span', { key: 'glyph', className: 'heat-range-tile-glyph' }, heatRangeGlyph(option.value, 19)),
           h('span', { key: 'label', className: 'heat-range-tile-label' }, option.label))
       }
       const spanOptions = options.filter((option) => typeof option.value !== 'number')
@@ -2173,6 +2133,7 @@ window.__ModuleLoader__.load({
         h('button', {
           ref: triggerRef,
           type: 'button',
+          role: 'combobox',
           className: 'heat-range-trigger',
           'aria-label': `${t('heatRangeLabel')} · ${current.label}`,
           'aria-haspopup': 'listbox',
@@ -2191,17 +2152,18 @@ window.__ModuleLoader__.load({
           role: 'listbox',
           'aria-label': t('heatRangeLabel'),
           'data-placement': position?.placement ?? 'top',
+          'data-open': open,
           hidden: !menuVisible,
           inert: open ? undefined : '',
           'aria-hidden': !open,
           style: position ? { left: `${position.left}px`, top: `${position.top}px` } : { left: '0px', top: '0px', visibility: 'hidden' },
         },
-        h('div', { className: 'heat-range-section' },
-          h('span', { className: 'heat-range-caption' }, t('heatRangeSpan')),
+        h('div', { className: 'heat-range-section', role: 'group', 'aria-label': t('heatRangeSpan') },
+          h('span', { className: 'heat-range-caption', 'aria-hidden': true }, t('heatRangeSpan')),
           h('div', { className: 'heat-range-tiles is-spans' },
             spanOptions.map((option) => tile(option, options.indexOf(option))))),
-        h('div', { className: 'heat-range-section' },
-          h('span', { className: 'heat-range-caption' }, t('heatRangeMonth')),
+        h('div', { className: 'heat-range-section', role: 'group', 'aria-label': t('heatRangeMonth') },
+          h('span', { className: 'heat-range-caption', 'aria-hidden': true }, t('heatRangeMonth')),
           h('div', { className: 'heat-range-tiles is-months' },
             monthOptions.map((option) => tile(option, options.indexOf(option)))))))
     }
@@ -2599,6 +2561,7 @@ window.__ModuleLoader__.load({
         analysisModel: typeof value?.analysisModel === 'string' ? value.analysisModel : '',
         timerPresetMinutes: isTimerPreset(value?.timerPresetMinutes) ? value.timerPresetMinutes : null,
         timerSound: value?.timerSound !== false,
+        planSound: value?.planSound !== false,
         floatingEnabled: value?.floatingEnabled !== false,
         floatingShowClock: value?.floatingShowClock === true,
       }
@@ -2621,10 +2584,13 @@ window.__ModuleLoader__.load({
         analysisModel: draft.analysisModel ?? '',
         timerPresetMinutes: normalizeTimerPreset(draft.timerPresetMinutes),
         timerSound: draft.timerSound !== false,
+        planSound: draft.planSound !== false,
         floatingEnabled: draft.floatingEnabled !== false,
         floatingShowClock: draft.floatingShowClock === true,
       }
     }
+
+    const TIME_TOOL_SETTING_FIELDS = new Set(['timerPresetMinutes', 'timerSound', 'planSound'])
 
     /**
      * 两个设置入口共用的编辑流程。草稿、保存反馈和确认步骤只在当前视图存活，
@@ -2637,7 +2603,7 @@ window.__ModuleLoader__.load({
       })
       const runtimeRef = React.useRef({
         state, mounted: false, active: false, lifecycle: 0, readId: 0, writing: false,
-        refreshPending: false, publishing: false, preview: false, timer: null, retryPreset: false,
+        refreshPending: false, publishing: false, preview: false, timer: null, retryField: null,
       })
       const runtime = runtimeRef.current
       runtime.onThemeReset = onThemeReset
@@ -2670,7 +2636,7 @@ window.__ModuleLoader__.load({
           clearFeedbackTimer()
           update({ draft: null, phase: 'loading', messageKey: '', resetStep: false })
         } else {
-          // 保留成功提示，但补读完成前不能用旧草稿覆盖刚导入或外部保存的设置。
+          // 保留恢复设置的反馈，补读完成前先锁定草稿。
           update({ phase: 'loading' })
         }
         try {
@@ -2691,22 +2657,24 @@ window.__ModuleLoader__.load({
           runtime.state.phase !== 'loading' && runtime.state.phase !== 'load-error'
       }
 
-      async function save(next, { resetting = false, presetOnly = false } = {}) {
+      async function save(next, { resetting = false, field = null } = {}) {
         if (!canEdit()) return false
         const lifecycle = runtime.lifecycle
         const isCurrent = () => runtime.active && lifecycle === runtime.lifecycle
         runtime.writing = true
-        runtime.retryPreset = presetOnly
+        runtime.retryField = field
         runtime.readId += 1
         clearFeedbackTimer()
         update({ draft: next, phase: 'saving', messageKey: resetting ? '' : 'settingsSaving', resetting })
         try {
-          // 其他设置的草稿可能来自另一个窗口，不能把旧预设随整份载荷写回。
-          const { timerPresetMinutes, ...otherSettings } = settingsPayload(next)
+          // 计时预设和两个提示音开关分别提交，避免另一个窗口的修改被旧草稿覆盖。
+          const values = settingsPayload(next)
+          const payload = field ? { [field]: values[field] } :
+            Object.fromEntries(Object.entries(values).filter(([key]) => !TIME_TOOL_SETTING_FIELDS.has(key)))
           const saved = resetting
             ? await resetSettingsToDefaults(ctx)
-            : await callSettings(ctx, 'setSettings', presetOnly ? { timerPresetMinutes } : otherSettings)
-          if (presetOnly && saved?.timerPresetMinutes !== timerPresetMinutes) throw new Error('主进程未确认新的倒计时预设')
+            : await callSettings(ctx, 'setSettings', payload)
+          if (field && saved?.[field] !== values[field]) throw new Error('主进程未确认新的设置值')
           if (resetting) {
             const themeSaved = resetStoredTheme()
             if (runtime.mounted) runtime.onThemeReset?.(themeSaved)
@@ -2715,14 +2683,16 @@ window.__ModuleLoader__.load({
           if (isCurrent()) {
             update({
               draft: settingsDraft(saved), phase: 'saved', resetting: false, resetStep: false,
-              messageKey: resetting ? 'settingsResetDone' : 'savedBadge',
+              messageKey: resetting ? 'settingsResetDone' : '',
             })
-            runtime.timer = window.setTimeout(() => {
-              runtime.timer = null
-              update({ messageKey: '' })
-            }, resetting ? 1800 : 1000)
+            if (resetting) {
+              runtime.timer = window.setTimeout(() => {
+                runtime.timer = null
+                update({ messageKey: '' })
+              }, 1800)
+            }
           }
-          // 自己已持有写入返回的权威值；其它入口重新读取，当前入口保留保存反馈。
+          // 当前入口已持有主进程确认的值，其它入口重新读取。
           runtime.publishing = true
           try { notifySettingsChanged() } finally { runtime.publishing = false }
           return true
@@ -2751,7 +2721,7 @@ window.__ModuleLoader__.load({
           runtime.preview = true
           notifyDurationFormatPreview(next.durationFormat)
         }
-        return save(next, { presetOnly: key === 'timerPresetMinutes' })
+        return save(next, { field: TIME_TOOL_SETTING_FIELDS.has(key) ? key : null })
       }
 
       // 切到其它视图只关闭编辑流程；仍挂载的仪表盘需要接收已提交重置的主题结果。
@@ -2786,7 +2756,7 @@ window.__ModuleLoader__.load({
         patch,
         reload: () => reload(),
         retrySave: () => runtime.state.messageKey === 'settingsSaveError'
-          ? save(runtime.state.draft, { presetOnly: runtime.retryPreset }) : Promise.resolve(false),
+          ? save(runtime.state.draft, { field: runtime.retryField }) : Promise.resolve(false),
         requestReset: () => { if (canEdit()) update({ resetStep: true }) },
         cancelReset: () => { if (!runtime.writing) update({ resetStep: false }) },
         reset: () => runtime.state.resetStep ? save(runtime.state.draft, { resetting: true }) : Promise.resolve(false),
@@ -3585,7 +3555,7 @@ window.__ModuleLoader__.load({
      * 侧栏入口的纯渲染层：主题、状态显隐与三项数值都可从外部注入，
      * 便于在隔离上下文断言结构；真实组件只负责轮询与订阅。
      */
-    function renderSidebarEntry({ stats, theme, showName = true, showDot = true, dotPosition = SIDEBAR_DOT_POSITION_DEFAULT, t, size, format = DEFAULT_DURATION_FORMAT, sidebarMetric = SIDEBAR_DURATION_DEFAULT, hover = null }) {
+    function renderSidebarEntry({ stats, theme, showName = true, showDot = true, dotPosition = SIDEBAR_DOT_POSITION_DEFAULT, t, size, format = DEFAULT_DURATION_FORMAT, sidebarMetric = SIDEBAR_DURATION_DEFAULT, hover = null, preview = false }) {
       const wide = typeof size !== 'number' || size !== 18
       const themeClass = sidebarThemeClass(theme?.palette, theme?.appearance, theme?.systemDark === true)
       const segments = sidebarRingSegments(stats)
@@ -3605,7 +3575,7 @@ window.__ModuleLoader__.load({
       const summary = `${t('navTooltip')}：${t('onlineLabel')} ${formatDuration(sidebarDisplayMs(stats, 'online'), format)} · ${t('activeLabel')} ${formatDuration(sidebarDisplayMs(stats, 'active'), format)} · ${t('taskLabel')} ${formatDuration(sidebarDisplayMs(stats, 'task'), format)} · ${statusLabel}`
       // 去掉名称后时间居中并放大一档；环与状态点在两端。
       const nameless = wide && showName === false
-      const tipContent = buildSidebarTip(stats, t, format)
+      const tipContent = hover === null ? null : buildSidebarTip(stats, t, format)
       const hoverProps = hover === null ? {} : {
         onMouseEnter: (event) => hover.show?.(tipContent, event, false),
         onMouseLeave: () => hover.hide?.(),
@@ -3615,12 +3585,13 @@ window.__ModuleLoader__.load({
       }
       return h('span', {
         className: `dsh-timespan-nav-entry ${themeClass}${nameless ? ' is-nameless' : ''}${normalizedDotPosition === 'end' ? ' is-dot-end' : ' is-dot-inline'}`,
-        tabIndex: 0,
+        tabIndex: preview ? undefined : 0,
+        role: preview ? 'img' : undefined,
         'aria-label': summary,
         ...(hover?.tip ? { 'aria-describedby': 'dsh-timespan-sidebar-tip' } : {}),
         ...hoverProps,
       },
-      h('style', null, DSH_TIMESPAN_SIDEBAR_CSS),
+      preview ? null : h('style', null, DSH_TIMESPAN_SIDEBAR_CSS),
       renderSidebarRing(segments),
       wide
         ? h('span', {
@@ -4461,19 +4432,26 @@ window.__ModuleLoader__.load({
         text.current = ''
         return null
       }
-      return h('div', { ref: noticeRef, className: 'cs-timer-notice cs-command-result', inert: open ? undefined : '', 'aria-hidden': !open },
+      return h('div', { ref: noticeRef, className: 'cs-timer-notice cs-notice-surface cs-command-result', inert: open ? undefined : '', 'aria-hidden': !open },
+        h('span', { className: 'cs-notice-mark' }, h(DetailGlyph, { name: 'count', size: 16 })),
         h('div', { role: 'status', className: 'cs-command-result-text' }, text.current),
         h('button', { className: 'cs-timer-notice-close', type: 'button', 'aria-label': t('timerClose'), onClick: onDismiss },
           h(DetailGlyph, { name: 'close', size: 16 })))
     }
 
-    function TimerOverlay({ ctx, client, conversation, commandResult = null, onDismissCommand }) {
+    function TimerOverlay({ ctx, client, conversation, commandResult = null, onDismissCommand, plan = null }) {
       useLanguageRevision()
       const theme = useStoredTheme()
       const snapshot = useTimerClient(client)
       const [display, setDisplay] = React.useState(null)
       const [exitBusy, setExitBusy] = React.useState(false)
       const [exitError, setExitError] = React.useState(false)
+      const { notice } = snapshot
+      const expiryRef = React.useRef(null)
+      const lastExpiry = React.useRef(null)
+      if (notice) lastExpiry.current = notice
+      const expiryVisible = useSurfaceFade(Boolean(notice), expiryRef)
+      const shownExpiry = expiryVisible ? lastExpiry.current : null
       const inConversation = Boolean(conversation)
       const taskSessionId = display?.enabled && (conversation?.running || conversation?.pendingInteraction) ? conversation.id : null
       const runningTask = useRunningTask(ctx, taskSessionId)
@@ -4520,26 +4498,67 @@ window.__ModuleLoader__.load({
         // 保存期间可能切换了会话；解除写入保护后再通知，新的订阅才能读回状态。
         notifySettingsChanged()
       }
-      const { notice } = snapshot
       const t = translate
-      if (!conversation && !notice) return null
+      if (!conversation && !shownExpiry && !plan) return null
       return h('div', { className: `cs-timer-overlay ${sidebarThemeClass(theme.palette, theme.appearance, theme.systemDark)}` },
         h('style', null, CS_TIMER_CSS),
         conversation && display?.enabled ? h(FloatingTimer, { client, snapshot, runningTask, pendingInteraction: conversation.pendingInteraction, showClock: display.showClock,
           onExit: exitFloating, exitBusy, exitError, t }) : null,
-        conversation ? h(CommandNotice, { key: conversation.id, result: commandResult, onDismiss: onDismissCommand, t }) : null,
-        notice ? h('div', { className: 'cs-timer-notice' },
-          h(DetailGlyph, { name: 'clock', size: 18 }),
-          h('div', { className: 'cs-timer-notice-message' },
-            h('strong', { role: 'status' }, t('timerExpired')),
-            notice.blocked ? h('span', { role: 'status' }, t(notice.failed ? 'timerSoundFailed' : 'timerSoundBlocked')) : null,
-            notice.blocked ? h('button', { className: 'cs-timer-button', type: 'button', onClick: client.playNotice }, t('timerPlaySound')) : null),
-          h('button', { className: 'cs-timer-notice-close', type: 'button', 'aria-label': t('timerClose'), onClick: client.dismissNotice },
-            h(DetailGlyph, { name: 'close', size: 16 }))) : null)
+        h('div', { className: 'cs-timespan-notices' },
+          conversation ? h(CommandNotice, { key: conversation.id, result: commandResult, onDismiss: onDismissCommand, t }) : null,
+          shownExpiry ? h('div', { ref: expiryRef, className: 'cs-timer-notice cs-notice-surface',
+            inert: notice ? undefined : '', 'aria-hidden': !notice },
+            h('span', { className: 'cs-notice-mark' }, h(DetailGlyph, { name: 'clock', size: 16 })),
+            h('div', { className: 'cs-timer-notice-message' },
+              h('strong', { role: 'status' }, t('timerExpired')),
+              shownExpiry.blocked ? h('span', { role: 'status' }, t(shownExpiry.failed ? 'timerSoundFailed' : 'timerSoundBlocked')) : null,
+              shownExpiry.blocked ? h('button', { className: 'cs-notice-sound', type: 'button', onClick: client.playNotice },
+                h(DetailGlyph, { name: 'chime', size: 14 }), t('timerPlaySound')) : null),
+            h('button', { className: 'cs-timer-notice-close', type: 'button', 'aria-label': t('timerClose'), title: t('timerClose'),
+              onClick: client.dismissNotice }, h(DetailGlyph, { name: 'close', size: 16 }))) : null,
+          plan))
     }
 
-    /** 心跳与计时提醒随整个宿主界面存在。 */
-    function createPresenceReporter(ctx, timerClient, commandFeedback) {
+    /** 计划页与宿主浮窗共用同一个按需模块和 Client。 */
+    function createPlanMount(ctx) {
+      let modulePromise = null
+      function loadPlan() {
+        modulePromise ??= Promise.resolve().then(() => require.async('./client.plan.js')).then(({ createPlanUi }) =>
+          createPlanUi({
+            call: (method, payload) => callHost(ctx, method, payload),
+            refreshOnSettings: subscribeSettingsChanged,
+            audio: createTimerAudio(), visible: () => readWindowState().visible,
+            useLanguage: useLanguageRevision, language: currentLanguage,
+            SelectionGroup, AnimatedCollapse, DetailGlyph, Info, clampTipPosition, nextTabIndex, useSurfaceFade, prefersReducedMotion,
+            hoverTipProps, moveFocusByKey,
+          })).catch((error) => { modulePromise = null; throw error })
+        return modulePromise
+      }
+      return function PlanMount({ overlay = false, t = translate, hoverTip }) {
+        const [ui, setUi] = React.useState(null)
+        const [failed, setFailed] = React.useState(false)
+        const [attempt, setAttempt] = React.useState(0)
+        React.useEffect(() => {
+          let mounted = true
+          let retryTimer = null
+          loadPlan().then((module) => { if (mounted) setUi(module) }).catch(() => {
+            if (!mounted) return
+            setFailed(true)
+            // 宿主刚恢复连接时，浮层可能早于模块资源可用。
+            if (overlay) retryTimer = setTimeout(() => setAttempt((value) => value + 1), 30_000)
+          })
+          return () => { mounted = false; clearTimeout(retryTimer) }
+        }, [attempt, overlay])
+        if (ui) return overlay ? h(ui.PlanOverlay) : h(ui.PlanPage, { hoverTip })
+        if (overlay) return null
+        return h('div', { className: `cs-loading${failed ? ' is-error' : ''}`, role: failed ? 'alert' : 'status' },
+          h('strong', null, t(failed ? 'planModuleUnavailable' : 'loadingTitle')),
+          failed ? h('button', { type: 'button', className: 'cs-btn', onClick: () => { setFailed(false); setAttempt((n) => n + 1) } }, t('settingsRetry')) : null)
+      }
+    }
+
+    /** 心跳、计时与计划提醒随整个宿主界面存在。 */
+    function createPresenceReporter(ctx, timerClient, commandFeedback, PlanMount = null) {
       return function DshTimespanPresenceReporter(props) {
         const conversation = usePresenceReporter(props, ctx)
         const sessionId = conversation?.id
@@ -4565,6 +4584,7 @@ window.__ModuleLoader__.load({
           ctx, client: timerClient, conversation,
           commandResult: result?.sessionId === sessionId ? result : null,
           onDismissCommand: () => setResult(null),
+          plan: PlanMount ? h(PlanMount, { overlay: true }) : null,
         })
       }
     }
@@ -5133,44 +5153,66 @@ window.__ModuleLoader__.load({
           h('span', { className: 'cs-hover-tip-value' }, row.value))))
     }
 
-    /** 挂载后量一次浮层尺寸再定位，避免贴边溢出；减少动效由 CSS 媒体查询处理。 */
+    /** 当前触发器与视觉锚点可以分开，图表仍可保留比实际色块更大的命中区域。 */
     function HoverTip({ tip, id = 'dsh-timespan-hover-tip' }) {
       const ref = React.useRef(null)
       const [position, setPosition] = React.useState(null)
-      React.useEffect(() => {
-        if (!tip) {
-          setPosition(null)
-          return
-        }
+      React.useLayoutEffect(() => {
         const node = ref.current
-        if (!node) return
-        setPosition(clampTipPosition(tip.anchor, {
-          width: typeof node.offsetWidth === 'number' ? node.offsetWidth : 0,
-          height: typeof node.offsetHeight === 'number' ? node.offsetHeight : 0,
-        }, {
-          width: typeof window !== 'undefined' ? window.innerWidth : 0,
-          height: typeof window !== 'undefined' ? window.innerHeight : 0,
-        }, { prefer: tip.prefer }))
+        if (!tip || !node || typeof window === 'undefined') {
+          setPosition(null)
+          return undefined
+        }
+        const { anchor, anchorEdge } = tip
+        const place = () => {
+          const rect = anchor.isConnected === false ? null : anchor.getBoundingClientRect()
+          const viewport = { width: window.innerWidth, height: window.innerHeight }
+          if (!rect || rect.bottom < 0 || rect.top > viewport.height || rect.right < 0 || rect.left > viewport.width) {
+            setPosition(null)
+            return
+          }
+          let bounds = rect
+          if (anchorEdge === 'top') bounds = { left: rect.left, top: Math.max(0, rect.top), width: rect.width, height: 0 }
+          if (anchorEdge === 'bottom') bounds = { left: rect.left, top: rect.bottom, width: rect.width, height: 0 }
+          if (anchorEdge === 'end') bounds = { left: rect.right, top: rect.top, width: 0, height: rect.height }
+          const next = clampTipPosition(bounds, { width: node.offsetWidth, height: node.offsetHeight }, viewport, { prefer: tip.prefer })
+          setPosition((previous) => previous?.left === next.left && previous.top === next.top && previous.placement === next.placement
+            ? previous : next)
+        }
+        const settle = (event) => {
+          const target = event.target
+          if (target?.contains?.(anchor) || anchor.contains(target)) place()
+        }
+        place()
+        const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(place) : null
+        observer?.observe(anchor)
+        observer?.observe(node)
+        window.addEventListener('scroll', place, true)
+        window.addEventListener('resize', place)
+        if (anchorEdge) {
+          window.addEventListener('transitionend', settle, true)
+          window.addEventListener('animationend', settle, true)
+        }
+        return () => {
+          observer?.disconnect()
+          window.removeEventListener('scroll', place, true)
+          window.removeEventListener('resize', place)
+          if (anchorEdge) {
+            window.removeEventListener('transitionend', settle, true)
+            window.removeEventListener('animationend', settle, true)
+          }
+        }
       }, [tip])
       if (!tip) return null
       return renderHoverTip(tip, position, { id, ref })
     }
 
-    /** 图表共用的悬停状态：内容由调用方构建，锚点取自事件目标。 */
+    /** 保留锚点元素，滚动、缩放及柱形过渡完成后使用当下的绘制位置。 */
     function useHoverTip() {
       const [tip, setTip] = React.useState(null)
-      const show = (content, event) => {
-        const node = event?.currentTarget
-        if (!node || typeof node.getBoundingClientRect !== 'function') return
-        const rect = node.getBoundingClientRect()
-        setTip({
-          ...content,
-          anchor: {
-            left: finite(rect.left), top: finite(rect.top),
-            right: finite(rect.right), bottom: finite(rect.bottom),
-            width: finite(rect.width), height: finite(rect.height),
-          },
-        })
+      const show = (content, event, anchor = event?.currentTarget) => {
+        if (typeof anchor?.getBoundingClientRect !== 'function') return
+        setTip({ ...content, anchor })
       }
       const hide = () => setTip(null)
       return { tip, show, hide }
@@ -5182,11 +5224,15 @@ window.__ModuleLoader__.load({
      */
     function hoverTipProps(hoverTip, title, rows = [], options = {}) {
       if (!hoverTip || !title) return {}
-      const content = { title, rows, prefer: options.prefer }
+      const content = { title, rows, prefer: options.prefer, anchorEdge: options.anchorEdge }
+      const show = (event) => {
+        const anchor = options.anchorSelector ? event.currentTarget.querySelector(options.anchorSelector) : null
+        hoverTip.show?.(content, event, anchor ?? undefined)
+      }
       return {
-        onMouseEnter: (event) => hoverTip.show?.(content, event),
+        onMouseEnter: show,
         onMouseLeave: () => hoverTip.hide?.(),
-        onFocus: (event) => hoverTip.show?.(content, event),
+        onFocus: show,
         onBlur: () => hoverTip.hide?.(),
       }
     }
@@ -5287,7 +5333,7 @@ window.__ModuleLoader__.load({
       // 首屏页可传入更大的 viewBox 高度，柱高、基线、网格与纵轴标签全部按它重算。
       const height = Math.max(60, finite(actions?.height) || 140)
       const baseline = height - 3
-      const usable = height - 12
+      const usable = baseline - (actions.topInset ?? 9)
       const count = trend.length
       const peak = Math.max(1, ...trend.map((bucket) => Math.max(bucket.activeMs, bucket.taskMs)))
       const slot = width / Math.max(1, count)
@@ -5327,6 +5373,12 @@ window.__ModuleLoader__.load({
         if (bucket.taskMs > 0) {
           bars.push(renderBar(`task-${bucket.key}`, left + barWidth + gap, bucket.taskMs, 'var(--cs-task)', index))
         }
+        const showTip = (event) => {
+          const group = event.currentTarget
+          const column = event.target?.closest?.('.cs-bar') ?? (bars.length ? group.querySelector?.('.cs-bar-pair') : null)
+          const anchor = column ?? group.querySelector?.('.cs-bar-hit') ?? group
+          actions.onHover?.({ ...tip, anchorEdge: column ? 'top' : 'bottom' }, event, anchor)
+        }
         const groupProps = {
           key: bucket.key,
           className: `cs-bar-group${hot ? ' is-hot' : ''}`,
@@ -5337,13 +5389,14 @@ window.__ModuleLoader__.load({
             if (moveFocusByKey(event, '.cs-bar-group')) return
             if (isActivationKey(event) && actions.onHover) {
               if (typeof event.preventDefault === 'function') event.preventDefault()
-              actions.onHover(tip, event)
+              showTip(event)
             }
           },
         }
         if (actions.onHover) {
-          groupProps.onMouseEnter = (event) => actions.onHover(tip, event)
-          groupProps.onFocus = (event) => actions.onHover(tip, event)
+          // 同一时段内从活跃柱移到任务柱，也要切换到实际指着的那根柱。
+          groupProps.onMouseOver = showTip
+          groupProps.onFocus = showTip
         }
         if (actions.onLeave) {
           groupProps.onMouseLeave = () => actions.onLeave()
@@ -5352,7 +5405,7 @@ window.__ModuleLoader__.load({
         groups.push(h('g', groupProps,
           h('rect', {
             key: `hit-${bucket.key}`, className: 'cs-bar-hit',
-            x: index * slot, y: 0, width: slot, height,
+            x: index * slot, y: 0, width: slot, height: baseline,
             fill: 'transparent', 'aria-hidden': true,
           }),
           h('g', { key: `pair-${bucket.key}`, className: 'cs-bar-pair' }, ...bars)))
@@ -5368,10 +5421,12 @@ window.__ModuleLoader__.load({
         strokeDasharray: '4 6',
         vectorEffect: 'non-scaling-stroke',
       }))
-      const axis = axisIndices(count, period).map((index) => h('span', {
+      const ticks = axisIndices(count, period)
+      const futureTick = actions.showFuture ? ticks.find((index) => trend[index]?.future) : undefined
+      const axis = ticks.map((index) => h('span', {
         key: `axis-${index}`,
         style: { left: `${((index + 0.5) / count) * 100}%` },
-      }, bucketLabel(trend[index], period, isZh), actions.showFuture && trend[index]?.future ? h('small', { className: 'cs-axis-future' }, t('trendNotStarted')) : null))
+      }, bucketLabel(trend[index], period, isZh), index === futureTick ? h('small', { className: 'cs-axis-future' }, t('trendNotStarted')) : null))
       return h(ChartReveal, { className: 'cs-chart' },
         h('div', { className: 'cs-plot' },
         h('div', { className: 'cs-y-axis', 'aria-hidden': true }, [1, 0.5, 0].map((ratio) =>
@@ -5497,7 +5552,7 @@ window.__ModuleLoader__.load({
     /** 口径说明：悬停、聚焦或点击显示；delay > 0 时悬停先停留一段时间，聚焦仍立即显示。 */
     function Info({ message, content = null, lines = null, icon = null, onClick, buttonRef, label = message, buttonClassName = '', disabled = false, ariaDisabled = false, delay = 0 }) {
       const [position, setPosition] = React.useState(null)
-      const [escaped, setEscaped] = React.useState(false)
+      const [escaped, setEscaped] = React.useState(true)
       const localRef = React.useRef(null)
       const anchorRef = buttonRef ?? localRef
       const tipRef = React.useRef(null)
@@ -5547,7 +5602,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => () => clearPending(), [])
       React.useEffect(() => {
         // Esc 仍可收起当前这次悬浮/聚焦；移出或失焦后重新进入即可再看。
-        const onKey = (event) => { if (event?.key === 'Escape') setEscaped(true) }
+        const onKey = (event) => { if (event?.key === 'Escape') hide() }
         if (typeof document !== 'undefined') document.addEventListener('keydown', onKey)
         if (typeof window.addEventListener === 'function') window.addEventListener('resize', place)
         return () => {
@@ -5560,10 +5615,16 @@ window.__ModuleLoader__.load({
           ref: anchorRef,
           type: 'button', 'aria-label': infoText(label), 'aria-description': label !== message ? infoText(message) : undefined,
           'aria-disabled': ariaDisabled ? 'true' : undefined, className: buttonClassName,
-          onClick: onClick ?? show, disabled,
+          onClick: onClick ?? ((event) => {
+            // 触屏没有悬停，用原生焦点保持说明，点到其他控件后收起。
+            if (event?.nativeEvent?.pointerType === 'touch') event.currentTarget.focus({ preventScroll: true })
+            show()
+          }), disabled,
           // 鼠标点击不抢焦点：否则 :focus-within 的色块和浮层会一直留到点击别处；键盘聚焦不变。
           onMouseDown: (event) => { if (event?.button === 0) event.preventDefault() },
-          onMouseEnter: showOnHover, onMouseLeave: hide, onFocus: show, onBlur: hide,
+          onMouseEnter: showOnHover,
+          onMouseLeave: () => { if (!anchorRef.current?.matches(':focus')) hide() },
+          onFocus: show, onBlur: hide,
         },
           icon ?? h('svg', { viewBox: '0 0 20 20', width: 16, height: 16, fill: 'none', 'aria-hidden': true },
             h('circle', { cx: 10, cy: 10, r: 7.5, stroke: 'currentColor', strokeWidth: 1.4 }),
@@ -5714,7 +5775,7 @@ window.__ModuleLoader__.load({
                 ...hoverTipProps(hoverTip, name, [
                   { key: 'task', label: t('taskLabel'), value: formatDuration(row.taskMs, format) },
                   { key: 'share', label: t('colShare'), value: formatPercent(row.share) },
-                ]),
+                ], { anchorSelector: '.cs-ranking-bar i', anchorEdge: 'end' }),
               },
                 h('span', { className: 'cs-rank-index' }, String(index + 1).padStart(2, '0')),
                 h('span', { className: 'cs-ranking-name' }, name),
@@ -6176,21 +6237,20 @@ window.__ModuleLoader__.load({
           : null))))
     }
 
-    /**
-     * 数字格式选择区：六种格式共用两列布局，说明与示例就近呈现。
-     */
+    function renderSettingsSidebarEntry(t, draft, stats, theme) {
+      return renderSidebarEntry({
+        stats, theme, t, preview: true,
+        showName: draft?.sidebarShowName === true, showDot: draft?.sidebarDotVisible !== false,
+        dotPosition: draft?.sidebarDotPosition, sidebarMetric: draft?.sidebarDuration, format: draft?.durationFormat,
+      })
+    }
+
+    /** 数字格式选择区保留六种固定示例，实时读数集中在侧栏设置。 */
     function renderDurationFormatSection(t, draftFormat, options = {}) {
       const current = normalizeDurationFormat(draftFormat)
       const disabled = options.disabled === true
-      return h('section', { className: 'cs-settings-group cs-format-section' },
-        h('div', { className: 'cs-format-head' },
-          h('div', { className: 'cs-format-heading' },
-            options.inlineHelp ? renderSettingsHeading(t, 'settingsSectionFormat', 'settingsFormatHint', 'settingsFormatShared')
-              : [h('h3', { key: 'title' }, t('settingsSectionFormat')),
-                  h('p', { key: 'hint', className: 'cs-settings-row-hint' }, t('settingsFormatHint'))]),
-          !options.sidebarPreview ? h('div', { className: 'cs-format-preview', 'aria-live': 'polite' },
-            h('span', null, t('formatPreviewLabel')),
-            h('b', { key: current, className: 'cs-format-preview-value', 'data-format': current }, formatDuration(DURATION_FORMAT_SAMPLE_MS, current))) : null),
+      return h('section', { className: 'cs-settings-group cs-format-section cs-settings-help-area' },
+        renderSettingsHeading(t, 'settingsSectionFormat', 'settingsFormatHint', 'settingsFormatShared', 'formatDecimalDetail'),
         h('div', {
           className: 'cs-format-grid',
           role: 'radiogroup',
@@ -6202,7 +6262,6 @@ window.__ModuleLoader__.load({
             type: 'button',
             role: 'radio',
             'aria-checked': selected,
-            title: t(format === 'decimal' ? 'formatDecimalDetail' : durationFormatHintKey(format)),
             className: `cs-format-opt${selected ? ' is-on' : ''}`,
             disabled,
             onClick: () => options.onSelect?.(format),
@@ -6210,12 +6269,7 @@ window.__ModuleLoader__.load({
           h('b', null, formatDuration(DURATION_FORMAT_SAMPLE_MS, format)),
           h('i', { className: 'cs-format-divider', 'aria-hidden': true }),
           h('span', null, t(durationFormatHintKey(format))))
-        })),
-        options.sidebarPreview ? h('div', { className: 'cs-format-live' },
-          h('div', { className: 'cs-format-live-value', 'aria-live': 'polite' }, h('span', null, t('formatPreviewLabel')),
-            h('b', { key: current, className: 'cs-format-preview-value' }, formatDuration(DURATION_FORMAT_SAMPLE_MS, current))),
-          h('div', { className: 'cs-format-sidebar' }, h('span', null, t('settingsSidebarPreview')), options.sidebarPreview)) : null,
-        options.inlineHelp ? null : h('p', { className: 'cs-format-shared' }, t('settingsFormatShared')))
+        })))
     }
 
     /**
@@ -6229,6 +6283,8 @@ window.__ModuleLoader__.load({
         useLanguageRevision()
         const editor = useSettingsEditor(ctx)
         const { draft, phase, busy, resetting, resetStep } = editor
+        const sidebarStats = useTodayStats(ctx, SIDEBAR_REFRESH_MS)
+        const sidebarTheme = useStoredTheme()
         const message = editor.messageKey ? t(editor.messageKey) : ''
         const hoverTip = useHoverTip()
         const [loadNonce, setLoadNonce] = React.useState(0)
@@ -6252,10 +6308,11 @@ window.__ModuleLoader__.load({
         }, [ctx, loadNonce])
 
         const loadFailed = phase === 'load-error'
+        const retrySave = editor.messageKey === 'settingsSaveError'
         const statusClass = `cs-settings-status${phase === 'error' || loadFailed ? ' is-error' : ''}`
 
         return h('div', { className: 'cs-settings' },
-          h('style', null, DSH_TIMESPAN_SETTINGS_CSS),
+          h('style', null, `${CS_INFO_CSS}${DSH_TIMESPAN_SIDEBAR_CSS}${DSH_TIMESPAN_SETTINGS_CSS}`),
           h('div', { className: 'cs-settings-inner' },
             h('header', { className: 'cs-settings-header' },
               h('h2', { className: 'cs-settings-title' }, t('settingsTitle')),
@@ -6269,14 +6326,16 @@ window.__ModuleLoader__.load({
                   rel: 'noreferrer noopener', 'aria-label': t(labelKey),
                   ...hoverTipProps(hoverTip, t(labelKey)),
                 }, h(DetailGlyph, { name: icon, size: 17 }))))),
-            h('section', { className: 'cs-settings-group' },
-              ...renderBasicSettingsBody(t, draft, busy, editor.patch)),
+            h('section', { className: 'cs-settings-group cs-settings-help-area' },
+              ...renderBasicSettingsBody(t, draft, busy, editor.patch, {
+                sidebarPreview: renderSettingsSidebarEntry(t, draft, sidebarStats, sidebarTheme),
+              })),
             renderDurationFormatSection(t, draft?.durationFormat, {
               disabled: busy,
               onSelect: (value) => editor.patch('durationFormat', value),
             }),
             h(TimeToolsSettings, { ctx, t, draft, busy, onPatch: editor.patch }),
-            h('section', { className: 'cs-settings-group cs-settings-reset-group' },
+            h('section', { className: 'cs-settings-group cs-settings-reset-group cs-settings-help-area' },
               ...renderResetSettingsBody(t, {
                 disabled: busy,
                 resetting,
@@ -6285,20 +6344,20 @@ window.__ModuleLoader__.load({
                 onCancel: editor.cancelReset,
                 onReset: editor.reset,
               })),
-            h('section', { className: 'cs-settings-group' },
-              h('h3', null, t('settingsSectionNotices')),
+            h('section', { className: 'cs-settings-group cs-settings-help-area' },
+              renderSettingsHeading(t, 'settingsSectionNotices', 'settingsNoticesHint'),
               noticeState.status === 'error'
                 ? h('p', { className: 'cs-notice-empty' }, t('backfillNoticeUnavailable'))
                 : noticeState.data === null
                   ? h('p', { className: 'cs-notice-empty' }, t('loading'))
                   : renderBackfillNotices(noticeState.data, t)),
-            h('div', { className: 'cs-settings-footer' },
-              loadFailed || editor.messageKey === 'settingsSaveError'
+            message || loadFailed || retrySave ? h('div', { className: 'cs-settings-footer' },
+              loadFailed || retrySave
                 ? h('button', {
                     type: 'button', className: 'cs-btn', onClick: loadFailed ? () => { void editor.reload(); setLoadNonce((value) => value + 1) } : editor.retrySave,
                   }, t('settingsRetry'))
                 : null,
-              message ? h('span', { className: statusClass, role: 'status' }, message) : null)),
+              message ? h('span', { className: statusClass, role: 'status' }, message) : null) : null),
             h(HoverTip, { tip: hoverTip.tip, id: 'dsh-timespan-settings-hover-tip' }))
       }
     }
@@ -6327,7 +6386,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 分析模型：先选 Provider 再选模型，目录可独立刷新。 */
-    function AnalysisModelSettings({ ctx, t, draft, busy, onPatch, inlineHelp = false }) {
+    function AnalysisModelSettings({ ctx, t, draft, busy, onPatch }) {
       const [catalog, setCatalog] = React.useState({ status: 'loading', value: null })
       const [revision, setRevision] = React.useState(0)
       React.useEffect(() => {
@@ -6346,19 +6405,18 @@ window.__ModuleLoader__.load({
       } = modelCatalogOptions(catalog.value, draft, t)
       const ready = catalog.status === 'ready'
       const selectedError = providerMissing ? 'analysisSavedProviderMissing' : modelMissing ? 'analysisSavedModelMissing' : ''
-      const field = (label, value, options, disabled, onChange) => h('div', { className: 'cs-analysis-field' },
-        h('span', null, t(label)), h(Select, { value, options, disabled, ariaLabel: t(label), onChange }))
-      return h('section', { className: `cs-analysis-model-settings${inlineHelp ? ' cs-settings-info-region' : ''}` },
+      return h('section', { className: 'cs-analysis-model-settings cs-settings-help-area' },
         h('div', { className: 'cs-tools-settings-head' },
-          inlineHelp ? renderSettingsHeading(t, 'settingsAnalysisTitle', 'settingsAnalysisHint')
-            : h('div', null, h('h3', null, t('settingsAnalysisTitle')), h('p', { className: 'cs-settings-row-hint' }, t('settingsAnalysisHint'))),
+          renderSettingsHeading(t, 'settingsAnalysisTitle', 'settingsAnalysisHint'),
           h('button', {
             type: 'button', className: 'cs-btn cs-model-catalog-refresh', disabled: catalog.status === 'loading',
             onClick: () => setRevision((value) => value + 1),
           }, t('analysisCatalogRefresh'))),
         h('div', { className: 'cs-analysis-model-fields' },
-          field('analysisProvider', provider, providerOptions, busy || !ready || !providers.length, (value) => onPatch('analysisProvider', value)),
-          field('analysisModel', model, modelOptions, busy || !ready || !models.length, (value) => onPatch('analysisModel', value))),
+          settingsRow(t, 'analysisProvider', h(Select, { value: provider, options: providerOptions,
+            disabled: busy || !ready || !providers.length, ariaLabel: t('analysisProvider'), onChange: (value) => onPatch('analysisProvider', value) })),
+          settingsRow(t, 'analysisModel', h(Select, { value: model, options: modelOptions,
+            disabled: busy || !ready || !models.length, ariaLabel: t('analysisModel'), onChange: (value) => onPatch('analysisModel', value) }))),
         !ready ? h('p', { className: `cs-settings-status${catalog.status === 'error' ? ' is-error' : ''}`, role: 'status' },
           t(catalog.status === 'error' ? 'analysisCatalogError' : 'analysisCatalogLoading')) : null,
         ready && selectedError ? h('p', { className: 'cs-settings-status is-error', role: 'status' }, t(selectedError)) : null,
@@ -6406,8 +6464,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'cs-timer-preset' },
         h('div', { className: 'cs-settings-row' },
-          h('span', { className: 'cs-settings-label' }, h('label', { htmlFor: id }, t('settingsTimerPreset')),
-            h('span', { className: 'cs-row-info' }, renderInfo(t('settingsTimerPresetHint')))),
+          h('label', { className: 'cs-settings-label', htmlFor: id }, t('settingsTimerPreset')),
           h('div', { className: 'cs-settings-control' },
             h('input', {
               id, type: 'number', inputMode: 'numeric', min: 1, max: COUNTDOWN_MAX_MINUTES, step: 1,
@@ -6417,7 +6474,8 @@ window.__ModuleLoader__.load({
               onChange: (event) => setInput(event.currentTarget.value),
               onBlur: (event) => {
                 // 表单内切换焦点时继续等待，避免抢在另一项设置的点击前锁住表单。
-                if (event.relatedTarget && !event.relatedTarget.closest('.cs-settings')) void commit()
+                const target = event.relatedTarget
+                if (target && !target.closest('.cs-settings')) void commit()
               },
               onKeyDown: (event) => {
                 if (input === null || (event.key !== 'Enter' && event.key !== 'Escape')) return
@@ -6430,50 +6488,56 @@ window.__ModuleLoader__.load({
         status ? h('p', { id: statusId, className: 'cs-settings-status is-error', role: 'status' }, t(status)) : null)
     }
 
-    /** 悬浮窗开关与倒计时设置共用一列，设置板内与模型选择并排。 */
-    function FloatingTimerSettings({ t, draft, busy, onPatch }) {
-      return h('section', { className: 'cs-timer-reminder-settings' },
-        h('h3', null, t('settingsFloatingTitle')),
-        h('label', { className: 'cs-settings-switch' },
-          h('input', { type: 'checkbox', disabled: busy, checked: draft?.floatingEnabled !== false,
-            onChange: (event) => onPatch('floatingEnabled', event.target.checked),
-          }), t('settingsFloatingEnabled')),
-        h('p', { className: 'cs-settings-row-hint' }, t('settingsFloatingEnabledHint')),
-        h('label', { className: 'cs-settings-switch' },
-          h('input', { type: 'checkbox', disabled: busy, checked: draft?.floatingShowClock === true,
-            onChange: (event) => onPatch('floatingShowClock', event.target.checked),
-          }), t('settingsFloatingClock')),
-        h('p', { className: 'cs-settings-row-hint' }, t('settingsFloatingHint')),
-        h('h3', null, t('settingsTimerTitle')),
-        h(CountdownPresetField, { t, value: draft?.timerPresetMinutes, busy, onPatch }),
-        h('label', { className: 'cs-settings-switch' },
-          h('input', { type: 'checkbox', disabled: busy, checked: draft?.timerSound !== false,
-            onChange: (event) => onPatch('timerSound', event.target.checked),
-          }), t('settingsTimerSound')),
-        h('p', { className: 'cs-settings-row-hint' }, t('settingsTimerSoundHint')))
+    /** 悬浮窗、倒计时和提示音在同一列，提示音按触发场景独立设置。 */
+    function settingsSwitch(label, checked, disabled, onChange, controlOnly = false) {
+      return h('label', { key: label, className: `cs-settings-toggle${controlOnly ? ' is-control' : ''}` },
+        controlOnly ? null : h('span', null, label),
+        h('input', { type: 'checkbox', role: 'switch', 'aria-label': label, checked, disabled,
+          onChange: (event) => onChange(event.target.checked) }),
+        h('span', { className: 'cs-settings-toggle-track', 'aria-hidden': true }))
     }
 
-    /** 分析模型与提醒上下排在同一组里；设置板中由外层卡片横向分成两栏。 */
+    function FloatingTimerSettings({ t, draft, busy, onPatch }) {
+      return h('section', { className: 'cs-timer-reminder-settings' },
+        h('div', { className: 'cs-settings-help-area' },
+          renderSettingsHeading(t, 'settingsFloatingTitle', 'settingsFloatingEnabledHint', 'settingsFloatingHint'),
+          settingsRow(t, 'settingsFloatingEnabled',
+            settingsSwitch(t('settingsFloatingEnabled'), draft?.floatingEnabled !== false, busy, (value) => onPatch('floatingEnabled', value), true)),
+          settingsRow(t, 'settingsFloatingClock',
+            settingsSwitch(t('settingsFloatingClock'), draft?.floatingShowClock === true, busy, (value) => onPatch('floatingShowClock', value), true))),
+        h('div', { className: 'cs-settings-help-area' },
+          renderSettingsHeading(t, 'settingsTimerTitle', 'settingsTimerPresetHint'),
+          h(CountdownPresetField, { t, value: draft?.timerPresetMinutes, busy, onPatch })),
+        h('div', { className: 'cs-reminder-audio', role: 'group', 'aria-label': t('settingsChimesTitle') },
+          h('h3', null, h(DetailGlyph, { name: 'chime', size: 15 }), t('settingsChimesTitle')),
+          [['timerSound', 'settingsTimerChime'], ['planSound', 'settingsPlanChime']].map(([key, label]) =>
+            settingsSwitch(t(label), draft?.[key] !== false, busy, (value) => onPatch(key, value)))))
+    }
+
+    /** 宿主的单栏设置共用分析模型和计时提醒控件。 */
     function TimeToolsSettings(props) {
       return h('div', { className: 'cs-time-tools-settings' },
         h(AnalysisModelSettings, props),
         h(FloatingTimerSettings, props))
     }
 
-    function renderSettingsHeading(t, titleKey, hintKey, extraHintKey) {
-      const hint = t(hintKey)
-      const lines = extraHintKey ? [hint, t(extraHintKey)] : null
-      return h('div', { className: 'cs-settings-heading-with-info' },
-        h('h3', null, t(titleKey)),
-        h('span', { className: 'cs-row-info' }, renderInfo(lines ? lines.join(' · ') : hint, null, lines)))
+    function settingsHelp(t, titleKey, hintKeys) {
+      const lines = hintKeys.map(t)
+      return h(Info, {
+        label: `${t(titleKey)} · ${t('settingsHelp')}`, message: lines.join(' · '), lines,
+        buttonClassName: 'cs-settings-help', delay: 180, icon: h(DetailGlyph, { name: 'help', size: 16 }),
+      })
     }
 
-    function settingsRow(t, labelKey, hintKey, ...controls) {
+    function renderSettingsHeading(t, titleKey, ...hintKeys) {
+      return h('div', { className: 'cs-settings-heading-with-info' },
+        h('h3', null, t(titleKey)), settingsHelp(t, titleKey, hintKeys))
+    }
+
+    function settingsRow(t, labelKey, control) {
       return h('div', { className: 'cs-settings-row' },
-        h('div', null,
-          h('div', { className: 'cs-settings-label' }, t(labelKey)),
-          h('p', { className: 'cs-settings-row-hint' }, t(hintKey))),
-        h('div', { className: 'cs-settings-control' }, ...controls))
+        h('div', { className: 'cs-settings-label' }, t(labelKey)),
+        h('div', { className: 'cs-settings-control' }, control))
     }
 
     /**
@@ -6486,15 +6550,10 @@ window.__ModuleLoader__.load({
       }))
       // DSH 设置页与插件自己的设置面板共用同一套紧凑下拉，避免默认样式在宽容器里被拉满。
       const selectClass = options.selectClass ?? 'cs-settings-select'
-      const row = (t, labelKey, hintKey, ...controls) => options.split
-        ? h('div', { className: 'cs-settings-row' },
-            h('div', { className: 'cs-settings-label' }, t(labelKey),
-              h('span', { className: 'cs-row-info' }, renderInfo(t(hintKey)))),
-            h('div', { className: 'cs-settings-control' }, ...controls))
-        : settingsRow(t, labelKey, hintKey, ...controls)
+      const row = settingsRow
       const rows = [
         // 语言放第一行：它决定这一页所有文案用哪套字典，先选语言再看其余项最顺。
-        row(t, 'settingsLanguageLabel', 'settingsLanguageHint',
+        row(t, 'settingsLanguageLabel',
           h(Select, {
             value: normalizeLanguage(draft?.language),
             options: LANGUAGE_OPTIONS,
@@ -6503,7 +6562,7 @@ window.__ModuleLoader__.load({
             ariaLabel: t('settingsLanguageLabel'),
             onChange: (value) => onPatch?.('language', normalizeLanguage(value)),
           })),
-        row(t, 'settingsIdleLabel', 'settingsIdleHint',
+        row(t, 'settingsIdleLabel',
           h(Select, {
             value: draft?.idleThresholdMinutes ?? '5',
             options: idleOptions,
@@ -6512,7 +6571,7 @@ window.__ModuleLoader__.load({
             ariaLabel: t('settingsIdleLabel'),
             onChange: (value) => onPatch?.('idleThresholdMinutes', value),
           })),
-        row(t, 'settingsWeekLabel', 'settingsWeekHint',
+        row(t, 'settingsWeekLabel',
           h(Select, {
             value: draft?.weekStartsOn ?? '1',
             options: [
@@ -6524,37 +6583,13 @@ window.__ModuleLoader__.load({
             ariaLabel: t('settingsWeekLabel'),
             onChange: (value) => onPatch?.('weekStartsOn', value === '7' ? '7' : '1'),
           })),
-        row(t, 'settingsSubagentLabel', 'settingsSubagentHint',
-          h('label', { className: 'cs-settings-switch' },
-            h('input', {
-              type: 'checkbox',
-              'aria-label': t('settingsSubagentLabel'),
-              checked: draft?.showSubagents !== false,
-              disabled: busy,
-              onChange: (event) => onPatch?.('showSubagents', event?.target?.checked === true),
-            }),
-            h('span', null, draft?.showSubagents === false ? t('settingsSubagentOff') : t('settingsSubagentOn')))),
-        row(t, 'settingsSidebarNameLabel', 'settingsSidebarNameHint',
-          h('label', { className: 'cs-settings-switch' },
-            h('input', {
-              type: 'checkbox',
-              'aria-label': t('settingsSidebarNameLabel'),
-              checked: draft?.sidebarShowName === true,
-              disabled: busy,
-              onChange: (event) => onPatch?.('sidebarShowName', event?.target?.checked === true),
-            }),
-            h('span', null, draft?.sidebarShowName === true ? t('settingsSidebarNameOn') : t('settingsSidebarNameOff')))),
-        row(t, 'settingsSidebarDotLabel', 'settingsSidebarDotHint',
-          h('label', { className: 'cs-settings-switch' },
-            h('input', {
-              type: 'checkbox',
-              'aria-label': t('settingsSidebarDotLabel'),
-              checked: draft?.sidebarDotVisible !== false,
-              disabled: busy,
-              onChange: (event) => onPatch?.('sidebarDotVisible', event?.target?.checked === true),
-            }),
-            h('span', null, draft?.sidebarDotVisible === false ? t('settingsSidebarDotOff') : t('settingsSidebarDotOn')))),
-        row(t, 'settingsSidebarDotPositionLabel', 'settingsSidebarDotPositionHint',
+        row(t, 'settingsSubagentLabel',
+          settingsSwitch(t('settingsSubagentLabel'), draft?.showSubagents !== false, busy, (value) => onPatch?.('showSubagents', value), true)),
+        row(t, 'settingsSidebarNameLabel',
+          settingsSwitch(t('settingsSidebarNameLabel'), draft?.sidebarShowName === true, busy, (value) => onPatch?.('sidebarShowName', value), true)),
+        row(t, 'settingsSidebarDotLabel',
+          settingsSwitch(t('settingsSidebarDotLabel'), draft?.sidebarDotVisible !== false, busy, (value) => onPatch?.('sidebarDotVisible', value), true)),
+        row(t, 'settingsSidebarDotPositionLabel',
           h(Select, {
             value: normalizeSidebarDotPosition(draft?.sidebarDotPosition),
             options: [
@@ -6566,7 +6601,7 @@ window.__ModuleLoader__.load({
             ariaLabel: t('settingsSidebarDotPositionLabel'),
             onChange: (value) => onPatch?.('sidebarDotPosition', normalizeSidebarDotPosition(value)),
           })),
-        row(t, 'settingsSidebarDurationLabel', 'settingsSidebarDurationHint',
+        row(t, 'settingsSidebarDurationLabel',
           h(Select, {
             value: normalizeSidebarDuration(draft?.sidebarDuration),
             options: [
@@ -6580,14 +6615,17 @@ window.__ModuleLoader__.load({
             onChange: (value) => onPatch?.('sidebarDuration', normalizeSidebarDuration(value)),
           })),
       ]
+      const preview = options.sidebarPreview
+        ? h('div', { className: 'cs-sidebar-preview' }, h('span', null, t('settingsSidebarPreview')), options.sidebarPreview)
+        : null
+      const heading = renderSettingsHeading(t, 'settingsSectionBasics', 'settingsLanguageHint', 'settingsIdleHint', 'settingsWeekHint', 'settingsSubagentHint',
+        'settingsSidebarDurationHint', 'settingsSidebarDotHint', 'settingsSidebarDotPositionHint', 'settingsSidebarNameHint')
       return [
-        h('div', { className: 'cs-settings-card-head' },
-          h('h3', null, t('settingsSectionBasics')),
-          options.status ?? null),
+        options.feedback ? h('div', { className: 'cs-settings-card-head' }, heading, options.feedback) : heading,
         options.split ? h('div', { className: 'cs-settings-sections' },
           h('div', { className: 'cs-settings-list' }, h('h4', null, t('settingsRulesGroup')), ...rows.slice(0, 4)),
-          h('div', { className: 'cs-settings-list' }, h('h4', null, t('settingsSidebarGroup')), ...[7, 5, 6, 4].map((index) => rows[index])))
-          : h('div', { className: 'cs-settings-list' }, ...rows),
+          h('div', { className: 'cs-settings-list' }, h('h4', null, t('settingsSidebarGroup')), ...[7, 5, 6, 4].map((index) => rows[index]), preview))
+          : h('div', { className: 'cs-settings-list' }, ...rows, preview),
       ]
     }
 
@@ -6613,8 +6651,7 @@ window.__ModuleLoader__.load({
     function renderResetSettingsBody(t, options = {}) {
       const disabled = options.disabled === true || options.resetting === true
       return [
-        h('h3', null, t('settingsResetTitle')),
-        h('p', { className: 'cs-settings-row-hint' }, t('settingsResetHint')),
+        renderSettingsHeading(t, 'settingsResetTitle', 'settingsResetHint'),
         h(ContentTransition, { identity: options.resetStep === true, retain: true }, options.resetStep === true
           ? h('div', {
               className: 'cs-settings-reset-confirm',
@@ -6640,7 +6677,7 @@ window.__ModuleLoader__.load({
       ]
     }
 
-    /* ============================ 次级导航与五视图 ============================ */
+    /* ============================ 次级导航与视图 ============================ */
 
     /** 非法视图名（含旧 sessionStorage 脏值）回落概览。 */
     function normalizeView(value) {
@@ -6746,6 +6783,7 @@ window.__ModuleLoader__.load({
         { value: 'trend', label: t('tabTrend') },
         { value: 'details', label: t('tabDetails') },
         { value: 'analysis', label: t('tabAnalysis') },
+        { value: 'plan', label: t('tabPlan') },
         { value: 'settings', label: t('tabSettings') },
       ]
     }
@@ -6762,7 +6800,7 @@ window.__ModuleLoader__.load({
 
     /**
      * 分段导航：移动滑块由当前 tab 的 offsetLeft / offsetWidth 测量，
-     * 在 view、语言或窗口尺寸变化时重算；键盘采用 roving tabindex。
+     * 在视图、语言或实际可用宽度变化时重算，键盘焦点随选择移动。
      */
     function TabNav(props) {
       const t = props?.t ?? ((key) => key)
@@ -6791,7 +6829,18 @@ window.__ModuleLoader__.load({
         if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
         const resize = () => measure(false)
         window.addEventListener('resize', resize)
-        return () => window.removeEventListener('resize', resize)
+        const nav = thumbRef.current?.parentElement
+        let navWidth = nav?.offsetWidth
+        const observer = nav && typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+          if (nav.offsetWidth === navWidth) return
+          navWidth = nav.offsetWidth
+          resize()
+        }) : null
+        observer?.observe(nav)
+        return () => {
+          window.removeEventListener('resize', resize)
+          observer?.disconnect()
+        }
       }, [current, props?.locale])
 
       const select = (value) => {
@@ -6807,7 +6856,7 @@ window.__ModuleLoader__.load({
         if (node && typeof node.focus === 'function') node.focus()
       }
 
-      return h('nav', { className: 'cs-tabs', role: 'tablist', 'aria-label': t('tabsLabel') },
+      return h('nav', { className: 'cs-tabs', role: 'tablist', lang: props?.locale, 'aria-label': t('tabsLabel') },
         h('span', {
           className: 'cs-tab-thumb',
           ref: thumbRef,
@@ -6990,6 +7039,9 @@ window.__ModuleLoader__.load({
         },
         filter(statusFilter) {
           setBrowser((previous) => ({ ...previous, statusFilter, expanded: {}, highlight: null, openFallback: false }))
+        },
+        clearFilters() {
+          setBrowser((previous) => ({ ...previous, query: '', statusFilter: 'all', expanded: {}, highlight: null, openFallback: false }))
         },
         sort(sort) { setBrowser((previous) => ({ ...previous, sort })) },
         selectRange(value) {
@@ -7185,7 +7237,7 @@ window.__ModuleLoader__.load({
                     style: chartStagger(index, buckets.length),
                     onKeyDown: (event) => moveFocusByKey(event, '.cs-distribution-cell'),
                     'aria-label': `${tip.title} · ${tip.rows.map((row) => `${row.label} ${row.value}`).join(' · ')}`,
-                    ...hoverTipProps(hoverTip, tip.title, tip.rows) },
+                    ...hoverTipProps(hoverTip, tip.title, tip.rows, { anchorSelector: '.cs-distribution-fill', anchorEdge: 'top' }) },
                     h('i', { className: 'cs-distribution-fill cs-reveal-y', 'aria-hidden': true }))
                 })),
                 h('div', { className: 'cs-distribution-axis', 'aria-hidden': true },
@@ -7490,8 +7542,10 @@ window.__ModuleLoader__.load({
             h('span', { className: 'cs-legend-item' }, h('i', { className: 'cs-swatch is-task' }), t('taskLabel'))),
           renderZoomButton({ t, focus, onToggleFocus, value: 'trend' })),
         hasTrend
-          ? renderTrendChart(data.trend, shownPeriod, t, isZh, hoverTip?.tip,
-              { onHover: hoverTip?.show, onLeave: hoverTip?.hide, height: TREND_FOCUS_HEIGHT }, format)
+          ? renderTrendChart(data.trend, shownPeriod, t, isZh, hoverTip?.tip, {
+              onHover: hoverTip?.show, onLeave: hoverTip?.hide,
+              height: TREND_FOCUS_HEIGHT, topInset: TREND_FOCUS_TOP_INSET,
+            }, format)
           : h('div', { className: 'cs-empty' }, t('emptyDashboard')),
         h('div', { className: 'cs-focus-panel cs-trend-focus-stats' },
           renderFocusStat(t('peakActive'), formatDuration(stats.peakMs, format)),
@@ -7564,8 +7618,8 @@ window.__ModuleLoader__.load({
                 h('circle', { className: 'cs-hero-ring-track', cx: 80, cy: 80, r: 68, fill: 'none', strokeWidth: 9 }),
                 h('circle', {
                   className: 'cs-hero-ring-value cs-reveal-ring', cx: 80, cy: 80, r: 68, fill: 'none', strokeWidth: 9,
-                  pathLength: 100, strokeLinecap: ring.percent > 0 ? 'round' : 'butt',
-                  strokeDasharray: `${ring.percent} ${100 - ring.percent}`, transform: 'rotate(-90 80 80)',
+                  pathLength: 100, strokeLinecap: 'round', transform: 'rotate(-90 80 80)',
+                  style: { '--cs-hero-ring-progress': ring.percent },
                 })),
               h('div', { className: 'cs-hero-ring-center' },
                 h('b', null, h(ContentTransition, { as: 'span', identity: metric, retain: true }, `${ring.percent}%`)),
@@ -7586,7 +7640,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 首屏下半区的月度条：高度按峰值比例，颜色沿用热力图 0–5 级色阶，并与柱状图共用向上生长入场。 */
-    function renderMonthBars(bars, t, format = 'hms', className = 'heat-month-bars') {
+    function renderMonthBars(bars, t, format = 'hms', className = 'heat-month-bars', hoverTip = null) {
       const list = Array.isArray(bars) ? bars : []
       const maxBar = Math.max(0, ...list.map((bar) => finite(bar.activeMs)))
       return h(ChartReveal, {
@@ -7601,15 +7655,35 @@ window.__ModuleLoader__.load({
         const height = activeMs > 0 ? Math.max(4, Math.round(ratio * 100)) : 0
         // 与每日热力图同口径：按当月活跃相对峰值取 0–5 级，最高月用最深一级、最低有记录月用最浅一级。
         const level = heatLevel(activeMs, maxBar)
+        const label = t('activeLabel')
+        const value = formatDuration(activeMs, format)
         return h('div', {
           key: `bar-${bar.month}`,
           className: `heat-month-bar is-level-${level}`,
           style: { height: `${height}%`, ...chartStagger(index, list.length) },
           'data-month': bar.abbr,
           'data-active-ms': activeMs,
-          'aria-label': `${bar.abbr} · ${t('activeLabel')} ${formatDuration(activeMs, format)}`,
+          'aria-label': `${bar.abbr} · ${label} ${value}`,
+          tabIndex: hoverTip ? 0 : undefined,
+          onKeyDown: (event) => moveFocusByKey(event, '.heat-month-bar'),
+          ...hoverTipProps(hoverTip, bar.abbr, [{ label, value }], { anchorSelector: '.cs-month-fill', anchorEdge: 'top' }),
         }, h('i', { className: 'cs-month-fill cs-reveal-y', 'aria-hidden': true }))
       }))
+    }
+
+    /** 只显示能完整读出的月份刻度，左侧星期列随滚动固定。 */
+    function updateHeatMonthClipping(node) {
+      const width = node.clientWidth
+      if (!width) return
+      const viewport = node.getBoundingClientRect()
+      const weekdays = node.querySelector('.heat-weekdays')?.getBoundingClientRect()
+      const left = Math.max(viewport.left, weekdays?.right ?? viewport.left)
+      const right = viewport.left + width
+      for (const label of node.querySelectorAll('.heat-months span')) {
+        const bounds = label.getBoundingClientRect()
+        const visibility = bounds.left < left - .5 || bounds.right > right + .5 ? 'hidden' : ''
+        if (label.style.visibility !== visibility) label.style.visibility = visibility
+      }
     }
 
     /**
@@ -7627,6 +7701,7 @@ window.__ModuleLoader__.load({
       // 月份与星期文案按界面语言生成：中文全中文，英文界面沿用缩写。
       const monthLabels = heatMonthLabels(t)
       const weekdayLabels = heatWeekdayLabels(t)
+      const todayKey = localDateKey(nowMs)
       // 组件测试可能只传 series（范围在 series.range 里）；显式传了 rangeValue 才以它为准。
       const hasRangeValue = props.rangeValue !== undefined && props.rangeValue !== null
       const layout = heatLayoutFor(rangeValue)
@@ -7660,7 +7735,7 @@ window.__ModuleLoader__.load({
       const focusSummary = focusPage ? summarizeHeatFocus(scopedDays, hostSummary) : null
       const zoomable = typeof onToggleFocus === 'function'
       const phase = status ?? (hasSeries ? 'ready' : 'loading')
-      // 范围汇总收进标题左侧模块图标的浮层：与六档色带同处一个说明，不占卡片版面。
+      // 周网格的汇总留在标题浮层里。单月在日历旁留出位置呈现同一份汇总。
       const summary = !focusPage && hasSeries && allDays.length > 0
         ? summarizeHeatDays(scopedDays, hostSummary)
         : null
@@ -7717,12 +7792,18 @@ window.__ModuleLoader__.load({
             tabIndex: 0,
             role: 'button',
             'aria-label': ariaLabel,
+            'aria-current': layout === 'month' && cell.dateKey === todayKey ? 'date' : undefined,
             'data-date': cell.dateKey,
+            onClick: (event) => hoverTip?.show(tip, event),
             onMouseEnter: (event) => hoverTip?.show(tip, event),
             onFocus: (event) => hoverTip?.show(tip, event),
             onMouseLeave: () => hoverTip?.hide(),
             onBlur: () => hoverTip?.hide(),
-            onKeyDown: (event) => { if (isActivationKey(event)) hoverTip?.show(tip, event) },
+            onKeyDown: (event) => {
+              if (!isActivationKey(event)) return
+              event.preventDefault?.()
+              hoverTip?.show(tip, event)
+            },
           })
         }
         const renderWeekCells = (grid) => {
@@ -7769,12 +7850,15 @@ window.__ModuleLoader__.load({
           const cells = grid.weeks.flat().map((cell, index) => (
             cell === null ? renderPad(`pad-${index}`) : renderCell(cell, cell.dateKey, index, grid.weeks.length * 7)
           ))
-          body = [
-            h('div', { className: 'heat-month' },
-              h('div', { className: 'heat-month-weekdays' }, weekdayLabels.map((label) =>
-                h('span', { key: label }, label))),
-              h(ChartReveal, { className: 'heat-month-grid' }, cells)),
-          ]
+          const calendar = h('div', { className: 'heat-month', style: { '--cs-heat-month-weeks': grid.weeks.length } },
+            h('div', { className: 'heat-month-weekdays' }, weekdayLabels.map((label) =>
+              h('span', { key: label }, label))),
+            h(ChartReveal, { className: 'heat-month-grid' }, cells))
+          body = focusPage ? calendar : h('div', { className: 'heat-month-layout' }, calendar,
+            summary?.observedDays > 0 ? h('dl', { className: 'heat-month-summary' },
+              h('div', null, h('dt', null, t('activeDaysLabel')), h('dd', null, summary.activeDays)),
+              h('div', null, h('dt', null, t('rangeActive')), h('dd', null, formatDuration(summary.activeMs, format))))
+              : h('span', { className: 'heat-month-summary' }, t('noRecord')))
         } else {
           // 全年与 3m/6m 共用 7 行周网格；全年把月份刻度移到网格下方，贴近参考图的扁宽比例。
           const isYear = layout === 'year'
@@ -7786,33 +7870,36 @@ window.__ModuleLoader__.load({
           // 3m/6m 网格比卡片宽，初始横向滚动要停在当前月（最右列），而不是范围起点；
           // 用 dataset 记住已对齐的范围，切换范围时重新对齐，同一范围内重渲染不打断用户手动滚动。
           const heatScrollKey = String(normalizedValue)
+          const clipMonthLabels = !isYear && !focusPage
           const alignHeatScroll = isYear ? undefined : (node) => {
             if (!node || typeof node.scrollLeft !== 'number') return
-            if (node.dataset?.csScrollKey === heatScrollKey) return
+            const alignToLatest = node.dataset?.csScrollKey !== heatScrollKey
+            if (!alignToLatest && !clipMonthLabels) return
             if (node.dataset) node.dataset.csScrollKey = heatScrollKey
             const align = () => {
-              node.scrollLeft = Math.max(0, node.scrollWidth - node.clientWidth)
+              if (alignToLatest && node.dataset?.csScrollKey === heatScrollKey) {
+                node.scrollLeft = Math.max(0, node.scrollWidth - node.clientWidth)
+              }
+              if (clipMonthLabels) updateHeatMonthClipping(node)
             }
             if (typeof requestAnimationFrame === 'function') requestAnimationFrame(align)
             else align()
           }
-          body = [
-            h('div', {
-              className: `heatmap-body${isYear ? ' is-year' : ''}`,
-              style: focusPage && !isYear ? { '--cs-heat-columns': grid.weeks.length } : undefined,
-              ref: alignHeatScroll,
-            },
-              weekdayRow,
-              h('div', { className: 'heat-plot' },
-                isYear ? null : monthRow,
-                h(ChartReveal, { className: 'heat-weekgrid' }, cells),
-                isYear ? monthRow : null)),
-          ]
+          body = h('div', {
+            className: `heatmap-body${isYear ? ' is-year' : ''}`,
+            style: focusPage && !isYear ? { '--cs-heat-columns': grid.weeks.length } : undefined,
+            ref: alignHeatScroll,
+            onScroll: clipMonthLabels ? (event) => updateHeatMonthClipping(event.currentTarget) : undefined,
+          },
+            weekdayRow,
+            h('div', { className: 'heat-plot' },
+              isYear ? null : monthRow,
+              h(ChartReveal, { className: 'heat-weekgrid' }, cells),
+              isYear ? monthRow : null))
         }
       }
       let content = body
       if (focusPage) {
-        const main = Array.isArray(body) ? body.slice() : [body]
         // 上半区整块留给热力图；统计与月度条全部沉到下半区。
         const matrix = buildYearMatrix(scopedDays, year, monthLabels)
         const peakBar = matrix.bars.reduce((best, bar) =>
@@ -7826,9 +7913,9 @@ window.__ModuleLoader__.load({
         const activeDaysText = focusSummary.observedDays > 0
           ? `${focusSummary.activeDays}/${focusSummary.observedDays}`
           : String(focusSummary.activeDays)
-        content = h('div', { className: `heat-focus-layout${layout === 'year' ? ' is-year' : ''}` },
+        content = h('div', { className: `heat-focus-layout is-${layout}` },
           h('div', { className: 'heat-focus-main' },
-            h('div', { className: 'heat-focus-visual' }, ...main)),
+            h('div', { className: 'heat-focus-visual' }, body)),
           h('div', { className: 'heat-focus-bottom' },
             h('aside', { className: 'heat-focus-panel' },
               renderFocusStat(t('rangeOnline'), formatDuration(focusSummary.onlineMs, format)),
@@ -7843,7 +7930,9 @@ window.__ModuleLoader__.load({
                 h('span', null, peakActiveMs > 0 && peakBar
                   ? `${peakBar.abbr} · ${t('activeLabel')} ${formatDuration(peakActiveMs, format)}`
                   : t('noRecord'))),
-              renderMonthBars(matrix.bars, t, format, 'heat-month-bars heat-focus-month-bars'))))
+              renderMonthBars(matrix.bars, t, format, 'heat-month-bars heat-focus-month-bars', hoverTip))))
+      } else if (layout !== 'year') {
+        content = h('div', { className: 'heat-compact-plot' }, body)
       }
       return h('section', {
         className: `cs-card cs-heatmap-card${focusPage ? ' cs-heatmap-focus' : ''}${zoomable ? ' has-zoom' : ''}`,
@@ -7964,21 +8053,28 @@ window.__ModuleLoader__.load({
       return { ...remote, operation, running, reload, submit }
     }
 
-    function analysisScopeOptions(workspaces, workspaceId, t) {
+    function analysisScopeOptions(workspaces, workspaceId, sessionId, t) {
       const available = new Map()
       const workspaceOptions = []
+      const preview = { sessions: 0, taskCount: 0, taskMs: 0 }
       for (const workspace of workspaces) {
         const real = !workspace.key.startsWith('__unassigned_')
         const title = workspace.workspaceTitle ?? (real ? workspace.key : t('unassigned'))
         if (real) workspaceOptions.push({ value: workspace.key, label: title })
         if (workspaceId && workspace.key !== workspaceId) continue
         for (const session of workspace.sessions) {
-          if (!sessionIsOpenable(session) || available.has(session.sessionId)) continue
+          if (!sessionIsOpenable(session)) continue
+          if (!sessionId || session.sessionId === sessionId) {
+            if (!available.has(session.sessionId)) preview.sessions++
+            preview.taskCount += finite(session.taskCount)
+            preview.taskMs += finite(session.taskMs)
+          }
+          if (available.has(session.sessionId)) continue
           const sessionTitle = session.sessionTitle ?? session.sessionId
           available.set(session.sessionId, { value: session.sessionId, label: workspaceId ? sessionTitle : `${sessionTitle} · ${title}` })
         }
       }
-      return { workspaceOptions, sessionOptions: [...available.values()] }
+      return { workspaceOptions, sessionOptions: [...available.values()], preview }
     }
 
     function analysisScopeLabel(range, t) {
@@ -8566,7 +8662,7 @@ window.__ModuleLoader__.load({
       const modelConfigured = Boolean(modelChoice?.provider && modelChoice?.model)
       const needsModel = Boolean(modelChoice && !modelConfigured)
       const modelError = errorKey === 'analysisModelRequired' || errorKey === 'analysisModelUnavailable'
-      const { workspaceOptions, sessionOptions } = analysisScopeOptions(workspaces, workspaceId, t)
+      const { workspaceOptions, sessionOptions, preview } = analysisScopeOptions(workspaces, workspaceId, sessionId, t)
       const blankSelection = initialBlank && initialSessionId === sessionId
       const unavailableScope = blankSelection || Boolean(coordinatesFresh && (workspaceId && !workspaceOptions.some((row) => row.value === workspaceId) ||
         sessionId && !sessionOptions.some((row) => row.value === sessionId)))
@@ -8711,9 +8807,15 @@ window.__ModuleLoader__.load({
           openErrorId: openFailure?.fromFailureList ? openFailure.source.sessionId : null,
           footerActions: generationActions(),
         }) : h('section', { className: 'cs-analysis-empty' },
-          h('span', { className: 'cs-analysis-empty-icon' }, h(DetailGlyph, { name: 'report', size: 24 })),
-          readFailure ?? h('p', { className: 'cs-analysis-state', role: state ? undefined : 'status' },
-            t(stage ? 'reportPending' : state ? 'analysisEmpty' : 'analysisLoading')))))
+          h('div', { className: 'cs-review-preview-head' },
+            h('h3', null, h(DetailGlyph, { name: 'report', size: 17 }), t('reviewScopePreview')),
+            coordinatesFresh && scopeData?.range ? h('span', null, formatRangeLabel(scopeData.range, reviewPeriod, t, t('periodDay') === '日')) : null),
+          coordinatesFresh && !unavailableScope && !loadError ? h('dl', { className: 'cs-review-preview-stats' },
+            [[t('reviewSourceCount'), preview.sessions], [t('taskCountShort'), preview.taskCount],
+              [t('accumulated'), formatDuration(preview.taskMs, durationFormat)]].map(([label, value]) =>
+              h('div', { key: label }, h('dt', null, label), h('dd', null, value)))) : null,
+          readFailure ?? (unavailableScope ? null : h('p', { className: 'cs-analysis-state', role: state ? undefined : 'status' },
+            t(stage ? 'reportPending' : !state ? 'analysisLoading' : needsModel ? 'reviewPreviewNeedsModel' : 'analysisEmpty'))))))
     }
 
     /** 概览：首屏大数字、周期卡、趋势卡、每日热力图、任务构成、工作区排行与最近会话。 */
@@ -8896,15 +8998,21 @@ window.__ModuleLoader__.load({
               h('h2', null, t('detailsSessionsTitle')), h('span', { className: 'cs-sessions-count' }, `${summary.sessionCount} ${t('sessionsUnit')}`))),
             h('div', { className: 'cs-sessions-tools' },
               !filtered && rows.length > 0 ? h('button', { type: 'button', className: 'cs-text-link', onClick: actions.toggleAll }, t(allOpen ? 'detailsCollapseAll' : 'detailsExpandAll')) : null)),
-          h('div', { className: 'cs-record-columns' },
-            rows.length === 0 ? h('div', { className: 'cs-empty' }, t(filtered ? 'detailsEmpty' : 'emptyDashboard'))
-              : h('div', { className: 'cs-workspace-list' }, rows.map((row) => renderWorkspaceRow(
+          rows.length === 0 ? h('div', { className: 'cs-record-empty' },
+            h(DetailGlyph, { name: 'sessions', size: 22 }),
+            h('p', { role: 'status' }, t(filtered ? 'detailsEmpty' : 'emptyDashboard')),
+            filtered ? h('button', { type: 'button', className: 'cs-btn', onClick: (event) => {
+              event.currentTarget.closest('[role="tabpanel"]')?.querySelector('.cs-search')?.focus()
+              actions.clearFilters()
+            } }, t('detailsClearFilters')) : null)
+            : h('div', { className: 'cs-record-columns' },
+              h('div', { className: 'cs-workspace-list' }, rows.map((row) => renderWorkspaceRow(
                   row, expanded[row.key] === true, () => actions.toggleWorkspace(row.key),
                   t, nowMs, subagentByParent, durationFormat, hoverTip, highlight?.workspaceKey === row.key ? highlight.sessionId : null,
                   progressiveSessions ? { enabled: true, visibleCount: visibleSessionCounts[row.key] ?? DETAILS_SESSION_INITIAL, onShowMore: () => actions.showMore(row.key) } : null,
                   { sessionId: session?.workspaceKey === row.key ? session.sessionId : null, onSelect: selectSession, openSession: onOpenSession },
                 ))),
-            renderSessionInspector(session, t, durationFormat, onOpenSession, selection, hoverTip)),
+              renderSessionInspector(session, t, durationFormat, onOpenSession, selection, hoverTip)),
           h('div', { className: 'cs-record-footer' },
             h('span', null, customRange ? formatSelectedRange(customRange, t, isZh) : formatRangeLabel(range, 'month', t, isZh)),
             h('span', null, t('detailsFiltered').replace('{workspaces}', String(rows.length)).replace('{sessions}', String(summary.sessionCount)))))),
@@ -8919,7 +9027,12 @@ window.__ModuleLoader__.load({
     function importResultText(result, t) {
       const count = (value) => value && typeof value === 'object'
         ? finite(value.intervals) + finite(value.tasks) : finite(value)
-      return t('importResult').replace('{imported}', String(count(result?.imported))).replace('{skipped}', String(count(result?.skipped)))
+      const stats = t('importResult').replace('{imported}', String(count(result?.imported))).replace('{skipped}', String(count(result?.skipped)))
+      const plan = result?.plan
+      return [stats,
+        plan?.schedules ? `${t('importPlanSchedules')} ${plan.schedules}` : '',
+        plan?.items ? `${t('importPlanItems')} ${plan.items}` : '',
+      ].filter(Boolean).join(' · ')
     }
 
     /** 从备份记录里取最早/最晚观测时刻，给导入预览一行时间范围；无有效时刻时返回空串。 */
@@ -8960,77 +9073,71 @@ window.__ModuleLoader__.load({
       const importReportCount = Object.keys(ANALYSIS_PERIOD_LABELS).filter((period) => importPreview?.payload?.reports?.[period]).length
       const importedHistory = importPreview?.payload?.timerHistory
       const importTimerCount = Array.isArray(importedHistory) ? importedHistory.length : Number(Boolean(importPreview?.payload?.lastTimerResult))
-      // 卡头只显示保存过程中的即时反馈；空闲时不放常驻小字，避免与标题抢位置。
+      const importedPlan = importPreview?.payload?.timePlan
+      const importScheduleCount = Array.isArray(importedPlan?.schedules) ? importedPlan.schedules.length : 0
+      const importPlanItemCount = Array.isArray(importedPlan?.items) ? importedPlan.items.length : 0
+      // 普通保存成功后保持静默，仅显示进行中的保存、错误和恢复设置结果。
       const saveStatus = h('div', { className: 'cs-settings-feedback' },
         h('span', { className: `cs-settings-status${phase === 'error' || loadFailed ? ' is-error' : ''}`, role: 'status' }, message),
         loadFailed || onRetrySave ? h('button', { type: 'button', className: 'cs-btn', onClick: loadFailed ? onRetryLoad : onRetrySave }, t('settingsRetry')) : null)
+      const sidebarPreview = renderSettingsSidebarEntry(t, draft, sidebarStats, { palette, appearance, systemDark })
       return [h('div', { className: 'cs-settings cs-settings-board' },
-        h('div', { className: 'cs-settings-grid' },
-          h('section', { className: 'cs-settings-card cs-settings-main cs-settings-basics-card' },
-            ...renderBasicSettingsBody(t, draft, busy, onPatch, { selectClass: 'cs-settings-select', split: true, status: saveStatus })),
-          h('section', { className: 'cs-settings-card cs-settings-side cs-format-card cs-settings-info-region' },
-            renderDurationFormatSection(t, draft?.durationFormat, {
-              disabled: busy,
-              onSelect: onSelectFormat,
-              inlineHelp: true,
-              sidebarPreview: renderSidebarEntry({ stats: sidebarStats, theme: { palette, appearance, systemDark }, t,
-                showName: draft?.sidebarShowName === true, showDot: draft?.sidebarDotVisible !== false,
-                dotPosition: draft?.sidebarDotPosition, sidebarMetric: draft?.sidebarDuration, format: draft?.durationFormat }),
-            })),
-          h('section', { className: 'cs-settings-card cs-settings-main cs-appearance-card cs-settings-info-region' },
-            h('div', { className: 'cs-settings-card-head' },
-              renderSettingsHeading(t, 'settingsSectionAppearance', 'settingsAppearanceHint'),
-              h('span', { className: 'cs-settings-scope' }, t('settingsAppearanceLocal'))),
-            h('div', { className: 'cs-appearance-panel' },
-              h('div', { className: 'cs-appearance-group' },
-                h('div', { className: 'cs-settings-label' }, t('appearanceLabel')),
-                h('div', { className: 'cs-appearance-options' },
-                  ['light', 'dark', 'system'].map((mode) => {
-                    const active = appearanceMode === mode
-                    const label = t(appearanceLabelKey(mode))
-                    return h('button', {
-                      key: mode, type: 'button',
-                      className: `cs-appearance-opt cs-appearance-opt-${mode}${active ? ' is-on' : ''}`,
-                      'aria-label': label,
-                      'aria-pressed': active,
-                      onClick: () => onSelectAppearance?.(mode),
-                    },
-                    h('span', { className: 'cs-appearance-preview', 'aria-hidden': true },
-                      h('i', { className: 'cs-appearance-preview-side' }),
-                      h('span', { className: 'cs-appearance-preview-body' },
-                        h('i', null), h('i', null))),
-                    h('span', { className: 'cs-appearance-opt-name' }, label),
-                    active ? h('span', { className: 'cs-appearance-check', 'aria-hidden': true }, '✓') : null)
-                  }))),
-              h('div', { className: 'cs-appearance-group' },
-                h('div', { className: 'cs-settings-label' }, t('paletteLabel')),
-                h('div', { className: 'cs-palette-options' },
-                  PALETTES.map((value) => {
-                    const labelKey = PALETTE_LABELS[value]
-                    const active = palette === value
-                    return h('button', {
-                      key: value, type: 'button',
-                      className: `cs-palette-opt cs-palette-${value}${active ? ' is-on' : ''}`,
-                      'aria-label': t(labelKey),
-                      'aria-pressed': active,
-                      onClick: () => onChangePalette?.(value),
-                    },
-                    h('span', { className: 'cs-palette-preview', 'aria-hidden': true },
-                      h('i', null), h('i', null), h('i', null)),
-                    h('span', { className: 'cs-palette-opt-name' }, t(labelKey)),
-                    active ? h('span', { className: 'cs-appearance-check', 'aria-hidden': true }, '✓') : null)
-                  }))))),
-          h('section', { className: 'cs-settings-card cs-settings-side cs-settings-reset-card' },
-            ...renderResetSettingsBody(t, {
-              disabled: busy,
-              resetting,
-              resetStep,
-              onRequest: onRequestReset,
-              onCancel: onCancelReset,
-              onReset: onResetSettings,
-            })),
-          ...(props.timeTools ? [h('div', { className: 'cs-settings-card cs-settings-tools-card' }, props.timeTools)] : []),
-          h('section', { className: 'cs-settings-card cs-settings-main cs-notices-card cs-settings-info-region' },
+        h('div', { className: 'cs-settings-columns' },
+          h('section', { className: 'cs-settings-card cs-settings-basics-card cs-settings-help-area' },
+            ...renderBasicSettingsBody(t, draft, busy, onPatch, { split: true, sidebarPreview, feedback: saveStatus })),
+          h('section', { className: 'cs-settings-card cs-appearance-card' },
+            h('div', { className: 'cs-settings-help-area' },
+              h('div', { className: 'cs-settings-card-head' },
+                renderSettingsHeading(t, 'settingsSectionAppearance', 'settingsAppearanceHint'),
+                h('span', { className: 'cs-settings-scope' }, t('settingsAppearanceLocal'))),
+              h('div', { className: 'cs-appearance-panel' },
+                h('div', { className: 'cs-appearance-group' },
+                  h('div', { className: 'cs-settings-label' }, t('appearanceLabel')),
+                  h('div', { className: 'cs-appearance-options' },
+                    ['light', 'dark', 'system'].map((mode) => {
+                      const active = appearanceMode === mode
+                      const label = t(appearanceLabelKey(mode))
+                      return h('button', {
+                        key: mode, type: 'button',
+                        className: `cs-appearance-opt cs-appearance-opt-${mode}${active ? ' is-on' : ''}`,
+                        'aria-label': label,
+                        'aria-pressed': active,
+                        onClick: () => onSelectAppearance?.(mode),
+                      },
+                      h('span', { className: 'cs-appearance-preview', 'aria-hidden': true },
+                        h('i', { className: 'cs-appearance-preview-side' }),
+                        h('span', { className: 'cs-appearance-preview-body' },
+                          h('i', null), h('i', null))),
+                      h('span', { className: 'cs-appearance-opt-name' }, label),
+                      active ? h('span', { className: 'cs-appearance-check', 'aria-hidden': true }, '✓') : null)
+                    }))),
+                h('div', { className: 'cs-appearance-group' },
+                  h('div', { className: 'cs-settings-label' }, t('paletteLabel')),
+                  h('div', { className: 'cs-palette-options' },
+                    PALETTES.map((value) => {
+                      const labelKey = PALETTE_LABELS[value]
+                      const active = palette === value
+                      return h('button', {
+                        key: value, type: 'button',
+                        className: `cs-palette-opt cs-palette-${value}${active ? ' is-on' : ''}`,
+                        'aria-label': t(labelKey),
+                        'aria-pressed': active,
+                        onClick: () => onChangePalette?.(value),
+                      },
+                      h('span', { className: 'cs-palette-preview', 'aria-hidden': true },
+                        h('i', null), h('i', null), h('i', null)),
+                      h('span', { className: 'cs-palette-opt-name' }, t(labelKey)),
+                      active ? h('span', { className: 'cs-appearance-check', 'aria-hidden': true }, '✓') : null)
+                    }))))),
+            renderDurationFormatSection(t, draft?.durationFormat, { disabled: busy, onSelect: onSelectFormat })),
+          props.timerSettings ? h('section', { className: 'cs-settings-card cs-settings-tools-card' }, props.timerSettings) : null,
+          props.analysisSettings ? h('section', { id: 'cs-settings-analysis', tabIndex: -1,
+            'aria-label': t('settingsAnalysisTitle'), className: 'cs-settings-card cs-settings-tools-card' }, props.analysisSettings) : null),
+        h('details', { className: 'cs-settings-maintenance' },
+          h('summary', null, h(DetailGlyph, { name: 'download', size: 16 }), t('settingsGroupData'),
+            h('span', { className: 'cs-triangle', 'aria-hidden': true })),
+          h('div', { className: 'cs-settings-maintenance-content' },
+          h('section', { className: 'cs-settings-card cs-notices-card cs-settings-help-area' },
             renderSettingsHeading(t, 'settingsSectionNotices', 'settingsNoticesHint'),
             noticeState?.status === 'error'
               ? h('p', { className: 'cs-notice-empty' }, t('backfillNoticeUnavailable'))
@@ -9049,7 +9156,7 @@ window.__ModuleLoader__.load({
                 : retryError
                   ? h('span', { className: 'cs-data-status is-error', role: 'status' }, String(retryError))
                   : null)),
-          h('section', { className: 'cs-settings-card cs-settings-side cs-data-card cs-settings-info-region' },
+          h('section', { className: 'cs-settings-card cs-data-card cs-settings-help-area' },
             renderSettingsHeading(t, 'dataTitle', 'dataHint'),
             h('div', { className: 'cs-data-actions' },
               h('button', {
@@ -9067,19 +9174,21 @@ window.__ModuleLoader__.load({
                   'aria-label': t('importData'), disabled: dataBusy !== '',
                   onChange: (event) => onPickImportFile?.(event),
                 }))),
-            h('div', { className: 'cs-data-file' },
+            h('div', { className: 'cs-data-file cs-settings-help-area' },
               h('span', { className: 'cs-import-file-state', role: 'status' },
                 importPreview
                   ? `${t('importFilePicked')}${String(importPreview.filename ?? '')}`
                   : t('importFileHint')),
-              h('span', { className: 'cs-row-info' }, renderInfo(t('importHint')))),
+              settingsHelp(t, 'importData', ['importHint'])),
             h(AnimatedCollapse, { open: Boolean(importPreview) }, importPreview
               ? h('div', { className: 'cs-import-preview' },
                   h('strong', null, t('importPreviewTitle')),
                   h('span', null, `${String(importPreview.filename ?? '')} · ${t('importIntervals')} ${importPreview.payload?.intervals?.length ?? 0} · ${t('importTasks')} ${importPreview.payload?.tasks?.length ?? 0}`),
-                  importReportCount || importTimerCount ? h('span', null, [
+                  importReportCount || importTimerCount || importScheduleCount || importPlanItemCount ? h('span', null, [
                     importReportCount ? `${t('importReports')} ${importReportCount}` : '',
                     importTimerCount ? `${t('importTimerResults')} ${importTimerCount}` : '',
+                    importScheduleCount ? `${t('importPlanSchedules')} ${importScheduleCount}` : '',
+                    importPlanItemCount ? `${t('importPlanItems')} ${importPlanItemCount}` : '',
                   ].filter(Boolean).join(' · ')) : null,
                   importRange ? h('span', { className: 'cs-settings-row-hint' }, importRange) : null,
                   h('label', { className: 'cs-settings-switch' },
@@ -9102,11 +9211,11 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'cs-data-status is-error', role: 'status' }, String(importError))
               : null,
             h('div', { className: 'cs-approx-reveal' },
-              h('div', { className: 'cs-approx-row' },
+              h('div', { className: 'cs-approx-row cs-settings-help-area' },
                 h('button', {
                   type: 'button', className: 'cs-text-link', onClick: () => onShowApproximate?.(),
                 }, t('approximateShowAgain')),
-                h('span', { className: 'cs-row-info' }, renderInfo(t('approximateShowAgainHint')))),
+                settingsHelp(t, 'approximateShowAgain', ['approximateShowAgainHint'])),
               approximateMessage
                 ? h('span', { className: `cs-data-status${approximateMessage.error ? ' is-error' : ''}`, role: 'status' }, approximateMessage.text)
                 : null),
@@ -9133,10 +9242,20 @@ window.__ModuleLoader__.load({
                   className: `cs-data-status${dataMessage.error ? ' is-error' : ''}`,
                   role: 'status',
                 }, dataMessage.text)
-              : null)))]
+              : null),
+          h('section', { className: 'cs-settings-card cs-settings-reset-card cs-settings-help-area' },
+            ...renderResetSettingsBody(t, {
+              disabled: busy,
+              resetting,
+              resetStep,
+              onRequest: onRequestReset,
+              onCancel: onCancelReset,
+              onReset: onResetSettings,
+            })),
+          )))]
     }
 
-    function createPage(ctx, timerClient = createTimerClient(ctx), reviewNavigation = null) {
+    function createPage(ctx, timerClient = createTimerClient(ctx), reviewNavigation = null, PlanMount = createPlanMount(ctx)) {
       return function DshTimespanPage(props) {
         const t = props?.t ?? ((key) => key)
         // 语言切换后仪表盘整页换文案；isZh 仍在渲染时从 t 现读，不缓存。
@@ -9162,10 +9281,22 @@ window.__ModuleLoader__.load({
         const [recentLimit, setRecentLimit] = React.useState(RECENT_SESSIONS_DEFAULT)
         const [switchingView, setSwitchingView] = React.useState(false)
         const [pendingView, setPendingView] = React.useState(null)
+        const focusAnalysisSettings = React.useRef(false)
+        React.useEffect(() => {
+          if (view !== 'settings' || !focusAnalysisSettings.current) return
+          focusAnalysisSettings.current = false
+          const frame = window.requestAnimationFrame(() => {
+            const target = document.getElementById('cs-settings-analysis')
+            target?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' })
+            target?.focus({ preventScroll: true })
+          })
+          return () => window.cancelAnimationFrame(frame)
+        }, [view])
         // 回顾页的上下文提示由页面上报到顶栏，离开回顾页即撤销，不跨视图残留。
         const [analysisNotices, setAnalysisNotices] = React.useState([])
         const switchingTimerRef = React.useRef(null)
         const viewsRef = React.useRef(null)
+        const restoreHeatRangeFocus = React.useRef(false)
         const viewSurfaceRef = React.useRef(null)
         useSurfaceFade(!switchingView, viewSurfaceRef)
         const [palette, setPalette] = React.useState(() => {
@@ -9647,7 +9778,21 @@ window.__ModuleLoader__.load({
             setApproximateMessage({ text: t('approximateShowError'), error: true })
           }
         }
+        const selectHeatRange = (value) => {
+          // 全年在概览独占一行，切过去或切回时会重新挂载范围按钮。
+          restoreHeatRangeFocus.current = focus === null && (heatRangeValue === 'year') !== (value === 'year')
+          setHeatRangeValue(value)
+        }
+        React.useLayoutEffect(() => {
+          if (!restoreHeatRangeFocus.current) return
+          restoreHeatRangeFocus.current = false
+          const trigger = viewsRef.current?.querySelector('.heat-range-trigger')
+          trigger?.focus?.({ preventScroll: true })
+          trigger?.scrollIntoView?.({ block: 'nearest' })
+          hoverTip.hide()
+        }, [heatRangeValue])
         const renderView = () => {
+          if (view === 'plan') return [h(PlanMount, { t, hoverTip })]
           if (data === null && view !== 'settings') {
             const failed = state.status === 'error'
             return [h('div', { className: `cs-loading${failed ? ' is-error' : ''}` },
@@ -9677,7 +9822,7 @@ window.__ModuleLoader__.load({
               initialSessionId: slashReview?.sessionId,
               initialBlank: slashReview?.blank,
               onRetryModel: () => setSettingsLoadNonce((value) => value + 1),
-              onOpenSettings: () => goToView('settings'),
+              onOpenSettings: () => { focusAnalysisSettings.current = true; goToView('settings') },
               onOpenSource: (source) => openSessionInHost(ctx, source),
               onNoticesChange: setAnalysisNotices,
             })]
@@ -9710,9 +9855,8 @@ window.__ModuleLoader__.load({
               onResetSettings: settingsEditor.reset,
               onRetryLoad: settingsEditor.reload,
               onRetrySave: settingsEditor.messageKey === 'settingsSaveError' ? settingsEditor.retrySave : undefined,
-              timeTools: h(TimeToolsSettings, {
-                ctx, t, draft: settingsEditor.draft, busy: settingsEditor.busy, onPatch: settingsEditor.patch, inlineHelp: true,
-              }),
+              timerSettings: h(FloatingTimerSettings, { t, draft: settingsEditor.draft, busy: settingsEditor.busy, onPatch: settingsEditor.patch }),
+              analysisSettings: h(AnalysisModelSettings, { ctx, t, draft: settingsEditor.draft, busy: settingsEditor.busy, onPatch: settingsEditor.patch }),
               onExport,
               importPreview,
               importRestoreSettings,
@@ -9738,7 +9882,7 @@ window.__ModuleLoader__.load({
             heroMetric, onSelectHeroMetric: selectHeroMetric,
             recentLimit,
             heatSeries: heatState.data, heatStatus: heatState.status,
-            heatRangeValue, onSelectHeatRange: setHeatRangeValue,
+            heatRangeValue, onSelectHeatRange: selectHeatRange,
           })
         }
 
@@ -9762,7 +9906,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'cs-brand-text' },
                   h('h1', null, t('title')))),
               h('span', { className: 'cs-topbar-divider', 'aria-hidden': true }),
-              h(TabNav, { view: pendingView ?? view, t, locale: isZh ? 'zh' : 'en', onChange: goToView }),
+              h(TabNav, { view: pendingView ?? view, t, locale: isZh ? 'zh' : 'en', onChange: (target) => { focusAnalysisSettings.current = false; goToView(target) } }),
               h('div', { className: 'cs-topbar-right' },
                 // 通知夹在导航末端的「设置」与状态点之间：既贴近操作区，也不挤占最右侧的循环按钮。
                 renderTopbarNotices(topbarNotices, hoverTip, t),
@@ -9802,7 +9946,7 @@ window.__ModuleLoader__.load({
                 'aria-labelledby': `cs-tab-${view}`,
                 'data-view': view,
               },
-                view === 'settings' ? h('style', null, DSH_TIMESPAN_SETTINGS_CSS) : null,
+                view === 'settings' ? h('style', null, `${DSH_TIMESPAN_SIDEBAR_CSS}${DSH_TIMESPAN_SETTINGS_CSS}`) : null,
                 ...renderView())),
             h(HoverTip, { key: 'hover-tip', tip: hoverTip.tip })))
       }
@@ -10445,21 +10589,46 @@ window.__ModuleLoader__.load({
       .cs-floating-now.is-below { bottom: auto; top: calc(100% + 7px); }
       .cs-floating-now.is-left { right: auto; left: 0; }
       .cs-timer-overlay.cs-appearance-dark .cs-floating-now { box-shadow: 0 4px 14px #00000059; }
-      .cs-timer-notice {
-        position: fixed; z-index: 65; right: max(12px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
-        width: max-content; max-width: min(292px, calc(100vw - 24px)); display: flex; align-items: center; gap: 9px;
-        padding: 12px; border: 1px solid var(--timer-rule); border-radius: 11px; pointer-events: auto;
-        background: var(--timer-paper); box-shadow: 0 8px 26px #0003; animation: cs-tools-in 150ms ease-out both;
+      .cs-timespan-notices {
+        --cs-notice-wash: color-mix(in srgb, var(--cs-signal) 8%, transparent);
+        --cs-notice-rule: color-mix(in srgb, var(--cs-timer-ink) 14%, transparent);
+        --cs-notice-shadow: 0 2px 6px #1020300c, 0 12px 32px #10203024;
+        position: fixed; z-index: 112; inset-inline-end: max(16px, env(safe-area-inset-right));
+        bottom: max(clamp(32px, 9.25dvh, 76px), env(safe-area-inset-bottom));
+        display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none;
+        width: max-content; max-width: calc(100vw - 32px);
       }
-      .cs-timer-notice > svg { flex: none; color: var(--timer-text-accent); }
-      .cs-timer-notice.cs-command-result { bottom: 84px; max-width: min(360px, calc(100vw - 24px)); animation: none; }
-      .cs-command-result-text { max-height: min(220px, 35vh); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
-      .cs-timer-notice-message { display: grid; min-width: 0; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
+      .cs-appearance-dark .cs-timespan-notices { --cs-notice-shadow: 0 2px 8px #0004, 0 12px 32px #0006; }
+      .cs-notice-surface {
+        border: 1px solid var(--cs-notice-rule); background: var(--cs-timer-surface);
+        box-shadow: var(--cs-notice-shadow); -webkit-app-region: no-drag; app-region: no-drag;
+      }
+      @supports (backdrop-filter: blur(16px)) {
+        .cs-notice-surface { background: color-mix(in srgb, var(--cs-timer-surface) 90%, transparent);
+          backdrop-filter: blur(16px) saturate(1.14); }
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        .cs-notice-surface { background: var(--cs-timer-surface); backdrop-filter: none; }
+      }
+      .cs-timer-notice {
+        width: max-content; max-width: min(328px, calc(100vw - 32px)); display: flex; align-items: center; gap: 9px;
+        min-height: 43px; padding: 6px 7px 6px 8px; border-radius: 13px; pointer-events: auto;
+      }
+      .cs-timer-notice[aria-hidden=true] { pointer-events: none; }
+      .cs-notice-mark { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%;
+        background: var(--cs-notice-wash); color: var(--timer-text-accent); }
+      .cs-timer-notice.cs-command-result { max-width: min(360px, calc(100vw - 32px)); }
+      .cs-command-result-text { max-height: min(180px, 27dvh); overflow: auto; scrollbar-width: thin;
+        overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
+      .cs-timer-notice-message { display: grid; min-width: 0; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
       .cs-timer-notice-message span { color: var(--timer-muted); }
-      .cs-timer-notice-message button { justify-self: start; }
-      .cs-timer-notice-close { display: grid; place-items: center; flex: none; width: 25px; height: 25px; padding: 0; background: transparent; color: var(--timer-muted); }
+      .cs-notice-sound, .cs-timer-notice-close { border: 0; background: transparent; color: var(--timer-muted); cursor: pointer; }
+      .cs-notice-sound { display: inline-flex; align-items: center; justify-self: start; gap: 4px; padding: 3px 5px;
+        border-radius: 6px; font: inherit; color: var(--timer-text-accent); }
+      .cs-timer-notice-close { display: grid; place-items: center; flex: none; width: 29px; height: 29px; padding: 0; }
+      .cs-notice-sound:hover, .cs-timer-notice-close:hover { color: var(--timer-ink); background: var(--cs-notice-wash); }
       @media (max-height: 540px) { .cs-clock-face svg { width: 105px; } }
-      @media (prefers-reduced-motion: reduce) { .cs-timer-notice, .cs-floating-entry, .cs-floating-now, .cs-floating-window.is-expanded .cs-floating-panel::before { animation: none; }
+      @media (prefers-reduced-motion: reduce) { .cs-floating-entry, .cs-floating-now, .cs-floating-window.is-expanded .cs-floating-panel::before { animation: none; }
         .cs-floating-panel, .cs-floating-entry, .cs-floating-entry svg, .cs-floating-panel::before, .cs-floating-entry.has-readout::before { transition: none; }
         .cs-timer-controls > .cs-collapse, .cs-selection-group[data-selection-motion="true"] > .cs-selection-thumb,
         .cs-timer-trigger, .cs-timer-result-delete, .cs-timer-button, .cs-delete-dot, .cs-timer-result-delete > svg { transition: none; }
@@ -10492,12 +10661,17 @@ window.__ModuleLoader__.load({
       }
       .cs-analysis-status > span { color: var(--dsw-alias-label-secondary); }
       .cs-analysis-status progress { width: min(185px, 100%); height: 6px; accent-color: var(--cs-signal); }
-      .cs-analysis-empty { display: flex; align-items: center; gap: 14px; padding: var(--cs-analysis-padding); }
-      .cs-analysis-empty-icon {
-        display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 10px;
-        color: var(--cs-signal); background: color-mix(in srgb, var(--cs-signal) 10%, var(--cs-surface));
-      }
-      .cs-analysis-empty h2 { margin: 0 0 5px; font-size: 17px; line-height: 1.3; }
+      .cs-analysis-empty { display: grid; gap: 16px; padding: var(--cs-analysis-padding); }
+      .cs-review-preview-head, .cs-review-preview-head h3 { display: flex; align-items: center; gap: 7px; }
+      .cs-review-preview-head { justify-content: space-between; flex-wrap: wrap; }
+      .cs-review-preview-head h3 { margin: 0; font-size: 14px; }
+      .cs-review-preview-head svg { color: var(--cs-signal); }
+      .cs-review-preview-head > span, .cs-review-preview-stats dt { color: var(--cs-ink-2); font-size: 12px; }
+      .cs-review-preview-stats { display: grid; grid-template-columns: 1fr 1fr 1.25fr; margin: 0; }
+      .cs-review-preview-stats > div { min-width: 0; padding-inline-end: 8px; }
+      .cs-review-preview-stats > div + div { border-inline-start: 1px solid var(--cs-line); padding-inline-start: clamp(10px, 2cqi, 24px); }
+      .cs-review-preview-stats dd { margin: 4px 0 0; color: var(--cs-ink); font: 600 clamp(18px, 3cqi, 26px)/1.2 var(--cs-mono); overflow-wrap: anywhere; }
+      .cs-review-preview-stats + .cs-analysis-state { padding-block-start: 10px; border-block-start: 1px solid var(--cs-line); }
       .cs-analysis-report { display: grid; gap: 16px; min-width: 0; }
       .cs-analysis-report p { margin: 0; }
       .cs-analysis-report-header { padding: 5px 1px 0; min-width: 0; }
@@ -10677,11 +10851,34 @@ window.__ModuleLoader__.load({
       }
     `
 
+    const CS_INFO_CSS = `
+      .cs-info { position: relative; display: inline-flex; align-items: center; flex: none; }
+      .cs-info button { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; border-radius: 6px; cursor: pointer; color: var(--dsw-alias-label-secondary); }
+      .cs-info button:hover, .cs-info:hover button, .cs-info:focus-within button, .cs-info button:focus-visible { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+      .cs-info button > svg { transition: transform 240ms cubic-bezier(.34, 1.56, .64, 1); }
+      .cs-info button:hover > svg, .cs-info button:focus-visible > svg { transform: translateY(-1px) rotate(-5deg) scale(1.08); }
+      .cs-info button:active > svg { transform: scale(.94); transition-duration: 80ms; }
+      .cs-info button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+      .cs-info-tip { visibility: hidden; opacity: 0; transform: translateY(-2px); pointer-events: none; position: fixed; z-index: 90; width: max-content; max-width: min(280px, 68vw); padding: 9px 11px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); box-shadow: 0 12px 30px #0003; font-size: 13px; font-weight: 400; line-height: 1.65; white-space: normal; transition: opacity 120ms var(--cs-ease, ease), transform 120ms var(--cs-ease, ease), visibility 0s 120ms; }
+      .cs-info:hover .cs-info-tip,
+      .cs-info:focus-within .cs-info-tip { visibility: visible; opacity: 1; transform: translateY(0); transition-delay: 0s; }
+      .cs-info.is-escaped .cs-info-tip { visibility: hidden; opacity: 0; transform: translateY(-2px); transition-delay: 0s, 0s, 120ms; }
+      .cs-info-tip.cs-info-tip-lines { max-width: min(320px, 74vw); padding: 10px 12px; }
+      .cs-info-lines { display: flex; flex-direction: column; gap: 6px; }
+      .cs-info-line { position: relative; display: block; padding-left: 11px; }
+      .cs-info-line::before { content: ""; position: absolute; left: 1px; top: .68em; width: 3px; height: 3px; border-radius: 50%; background: var(--dsw-alias-label-secondary); }
+      @media (prefers-reduced-motion: reduce) {
+        .cs-info-tip, .cs-info button > svg { transition: none !important; }
+        .cs-info button > svg, .cs-info-tip { transform: none !important; }
+      }
+    `
+
     const DSH_TIMESPAN_CSS = `
       ${CS_CHART_MOTION_CSS}
       ${CS_SELECT_CSS}
       ${CS_TIMER_CSS}
       ${CS_ANALYSIS_CSS}
+      ${CS_INFO_CSS}
       .cs-page {
         box-sizing: border-box;
         min-height: 100%;
@@ -10709,49 +10906,26 @@ window.__ModuleLoader__.load({
       .cs-mark {
         appearance: none; flex: none; width: 42px; height: 42px; padding: 0;
         display: inline-flex; align-items: center; justify-content: center;
-        color: var(--cs-signal); background: transparent; border: 0; border-radius: 10px;
-        overflow: visible; cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none;
+        background: transparent; border: 0; border-radius: 8px;
+        cursor: pointer; -webkit-tap-highlight-color: transparent;
       }
-      .cs-mark:is(:active, .is-logo-dragging) { cursor: grabbing; }
       .cs-mark:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .cs-mark svg { overflow: visible; }
-      /* 四块可以各自轻动：悬停轻轻分开，点按后小幅错位再拼回。 */
-      .cs-logo-part {
-        transform-box: fill-box; transform-origin: center;
-        transition: transform 240ms cubic-bezier(.2, .9, .25, 1.2);
+      @property --cs-logo-sweep { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+      @property --cs-logo-bracket-shift { syntax: '<number>'; inherits: true; initial-value: 0; }
+      @media (prefers-reduced-motion: no-preference) {
+        .cs-mark > .dsh-timespan-nav-icon { transition: scale 180ms var(--cs-ease); }
+        .cs-mark:active > .dsh-timespan-nav-icon { scale: .97; transition-duration: 80ms; }
+        .cs-mark .cs-logo-start { translate: calc(-.65px * var(--cs-logo-bracket-shift)) calc(-2.2px * var(--cs-logo-bracket-shift)); }
+        .cs-mark .cs-logo-end { translate: calc(.65px * var(--cs-logo-bracket-shift)) calc(2.2px * var(--cs-logo-bracket-shift)); }
+        .cs-mark :is(.cs-logo-slash, .cs-logo-spark) {
+          transform-box: view-box; transform-origin: center; rotate: var(--cs-logo-sweep);
+        }
       }
-      .cs-mark.is-logo-dragging .cs-logo-part { transition: none; }
-      .cs-mark:hover .cs-logo-part-left { transform: translate(-1px, 0); }
-      .cs-mark:hover .cs-logo-part-right { transform: translate(1px, 0); }
-      .cs-mark:hover .cs-logo-part-slash { transform: translate(.4px, -.4px); }
-      .cs-mark:hover .cs-logo-part-spark { transform: translate(.9px, -.9px); }
-      .cs-mark.is-bursting .cs-logo-part-left { animation: cs-logo-burst-left 620ms cubic-bezier(.3, .8, .3, 1) both; }
-      .cs-mark.is-bursting .cs-logo-part-right { animation: cs-logo-burst-right 620ms cubic-bezier(.3, .8, .3, 1) both; }
-      .cs-mark.is-bursting .cs-logo-part-slash { animation: cs-logo-burst-slash 620ms cubic-bezier(.3, .8, .3, 1) both; }
-      .cs-mark.is-bursting .cs-logo-part-spark { animation: cs-logo-burst-spark 620ms cubic-bezier(.3, .8, .3, 1) both; }
-      @keyframes cs-logo-burst-left {
-        0%, 100% { transform: none; }
-        32% { transform: translate(-1.8px, 0) rotate(-6deg); }
-        64% { transform: translate(.7px, 0) rotate(1.5deg); }
-      }
-      @keyframes cs-logo-burst-right {
-        0%, 100% { transform: none; }
-        32% { transform: translate(1.8px, 0) rotate(6deg); }
-        64% { transform: translate(-.7px, 0) rotate(-1.5deg); }
-      }
-      @keyframes cs-logo-burst-slash {
-        0%, 100% { transform: none; }
-        32% { transform: translate(1.5px, -1.2px) rotate(3deg); }
-        64% { transform: translate(-.5px, .4px) rotate(-1deg); }
-      }
-      @keyframes cs-logo-burst-spark {
-        0%, 100% { transform: none; }
-        32% { transform: translate(1.3px, -1.5px) rotate(8deg); }
-        64% { transform: translate(-.4px, .5px) rotate(-2deg); }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .cs-logo-part { transition: none; }
-        .cs-mark.is-bursting .cs-logo-part { animation: none; }
+      @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+        .cs-mark :is(.cs-logo-start, .cs-logo-end, .cs-logo-slash, .cs-logo-spark) { transition: transform 180ms var(--cs-ease); }
+        .cs-mark:hover .cs-logo-start { transform: translateX(-1.1px); }
+        .cs-mark:hover .cs-logo-end { transform: translateX(1.1px); }
+        .cs-mark:hover :is(.cs-logo-slash, .cs-logo-spark) { transform: rotate(-11deg); }
       }
       .cs-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
       .cs-brand-text h1 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 650; letter-spacing: -0.01em; }
@@ -11438,25 +11612,8 @@ window.__ModuleLoader__.load({
       .cs-axis .cs-axis-future { display: block; position: static; font-size: 10px; line-height: 15px; font-weight: 400; transform: none; }
       @media (max-width: 520px) { .cs-plot { padding-left: 50px; } .cs-y-axis { width: 43px; font-size: var(--cs-chart-label-size, 9px); } .cs-axis { margin-left: 50px; } }
 
-      /* 解释性信息改为悬浮/聚焦即显示：位置由 JS 按视口夹取，fixed 定位不被卡片裁切。 */
       .cs-data-panels { display: flex; flex-direction: column; gap: 16px; }
       .cs-period-notice { padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-      .cs-info { position: relative; display: inline-flex; align-items: center; flex: none; }
-      .cs-info button { appearance: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; background: transparent; border-radius: 6px; cursor: pointer; color: var(--dsw-alias-label-secondary); }
-      .cs-info button:hover, .cs-info:hover button, .cs-info:focus-within button, .cs-info button:focus-visible { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
-      /* 说明与报告操作按钮：图标在悬停时轻抬并侧倾，提示这一下可以点。 */
-      .cs-info button > svg { transition: transform 240ms cubic-bezier(.34, 1.56, .64, 1); }
-      .cs-info button:hover > svg, .cs-info button:focus-visible > svg { transform: translateY(-1px) rotate(-5deg) scale(1.08); }
-      .cs-info button:active > svg { transform: scale(.94); transition-duration: 80ms; }
-      .cs-info button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .cs-info-tip { visibility: hidden; opacity: 0; transform: translateY(-2px); pointer-events: none; position: fixed; z-index: 90; width: max-content; max-width: min(280px, 68vw); padding: 9px 11px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); box-shadow: 0 12px 30px #0003; font-size: 13px; font-weight: 400; line-height: 1.65; white-space: normal; transition: opacity 120ms var(--cs-ease), transform 120ms var(--cs-ease), visibility 0s 120ms; }
-      .cs-info:hover .cs-info-tip,
-      .cs-info:focus-within .cs-info-tip { visibility: visible; opacity: 1; transform: translateY(0); transition-delay: 0s; }
-      .cs-info.is-escaped .cs-info-tip { visibility: hidden; opacity: 0; transform: translateY(-2px); transition-delay: 0s, 0s, 120ms; }
-      .cs-info-tip.cs-info-tip-lines { max-width: min(320px, 74vw); padding: 10px 12px; }
-      .cs-info-lines { display: flex; flex-direction: column; gap: 6px; }
-      .cs-info-line { position: relative; display: block; padding-left: 11px; }
-      .cs-info-line::before { content: ""; position: absolute; left: 1px; top: .68em; width: 3px; height: 3px; border-radius: 50%; background: var(--dsw-alias-label-secondary); }
       /* 热力图说明只展示低→高六档色带，颜色直接取自当前主题变量；入口在标题左侧图标。
          带汇总时浮层纵排：第一行色带，第二行覆盖度与读数。 */
       .cs-heat-legend { display: inline-flex; flex-direction: column; gap: 8px; white-space: nowrap; }
@@ -11527,7 +11684,7 @@ window.__ModuleLoader__.load({
       .cs-text-link:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
       /* 数据管理底部的说明恢复区：与危险操作、导入区隔开，点击后有明确的结果反馈。 */
       .cs-approx-reveal { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .cs-approx-row { display: flex; align-items: center; gap: 2px; }
+      .cs-approx-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
       .cs-approx-reveal .cs-text-link { margin-top: 0; }
       .cs-approx-reveal .cs-data-status { margin-top: 4px; }
       .cs-data-spacer { flex: 1 1 auto; min-width: 8px; }
@@ -11595,7 +11752,7 @@ window.__ModuleLoader__.load({
         .cs-session-last { margin-left: auto; padding-right: 2px; }
       }
 
-      /* 次级导航与五视图骨架。 */
+      /* 仪表盘导航。 */
       .cs-tabs {
         position: relative; display: flex; align-items: center; gap: 2px;
         min-height: 40px; border-bottom: 1px solid var(--dsw-alias-border-l1);
@@ -11616,7 +11773,7 @@ window.__ModuleLoader__.load({
       .cs-tab:hover { color: var(--dsw-alias-label-primary); }
       .cs-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; border-radius: 6px; }
       .cs-tab.is-active { color: var(--dsw-alias-label-primary); font-weight: 650; }
-      /* 五个同级视图紧随品牌标题，状态与外观控制保持靠右；窄窗导航独立换行。 */
+      /* 同级视图紧随品牌标题，状态与外观控制保持靠右。 */
       .cs-topbar > .cs-brand { flex: none; width: auto; }
       .cs-topbar > .cs-topbar-divider { height: 24px; }
       .cs-topbar > .cs-tabs { flex: 1 1 240px; min-width: 0; margin: 0; border-bottom: 0; }
@@ -11626,7 +11783,14 @@ window.__ModuleLoader__.load({
         .cs-topbar { gap: 6px 12px; }
         .cs-topbar > .cs-topbar-divider { display: none; }
         .cs-topbar > .cs-tabs { order: 3; flex-basis: 100%; }
+        .cs-tabs .cs-tab { flex: 1 1 auto; padding-inline: clamp(4px, 1.8cqi, 10px); }
         .cs-topbar > .cs-topbar-right { justify-content: flex-end; }
+      }
+      @container cs-shell (max-width: 344px) {
+        .cs-tabs[lang=en] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .cs-tabs[lang=en] .cs-tab { min-height: 32px; padding-block: 5px; border-radius: 6px; }
+        .cs-tabs[lang=en] .cs-tab.is-active { background: var(--cs-tone-faint); color: var(--cs-signal-deep); }
+        .cs-tabs[lang=en] .cs-tab-thumb { display: none; }
       }
       .cs-views { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
       .cs-view { display: flex; flex-direction: column; gap: 10px; }
@@ -11661,6 +11825,18 @@ window.__ModuleLoader__.load({
       .cs-recent-last { font-size: 11px; color: var(--dsw-alias-label-secondary); white-space: nowrap; text-align: right; }
       .cs-view[data-view="trend"] .cs-cycle-value { font-size: clamp(24px, 2.2vw, 30px); line-height: 1.2; color: var(--cs-signal); margin-top: 10px; }
       .cs-view[data-view="trend"] .cs-cycle.is-current :is(.cs-cycle-value, .cs-cycle-date) { color: inherit; }
+      @container cs-shell (max-width: 620px) {
+        .cs-view[data-view="trend"] .cs-cycles { grid-template-columns: 1fr; gap: 4px; --cs-indicator-radius: 7px; }
+        .cs-view[data-view="trend"] .cs-cycle {
+          display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .85fr);
+          gap: 10px; align-items: center; min-height: 50px; padding: 7px 11px; border-radius: 7px;
+        }
+        .cs-view[data-view="trend"] .cs-cycle-head { display: grid; justify-items: start; gap: 1px; }
+        .cs-view[data-view="trend"] .cs-cycle-date { margin: 0; font-size: 10.5px; line-height: 1.3; }
+        .cs-view[data-view="trend"] .cs-cycle-value { margin: 0; font-size: clamp(15px, 4cqi, 20px); overflow-wrap: anywhere; }
+        .cs-view[data-view="trend"] .cs-cycle-tail { margin: 0; padding: 0; min-width: 0; }
+        .cs-view[data-view="trend"] .cs-cycle-share { white-space: normal; line-height: 1.2; }
+      }
       .cs-trend-layout { display: grid; grid-template-columns: minmax(0, 2.6fr) minmax(260px, 1fr); gap: 14px; align-items: stretch; min-height: 335px; }
       .cs-trend-layout > .cs-trend-card { grid-column: 1; grid-row: 1; }
       .cs-trend-layout > .cs-trend-summary { grid-column: 2; grid-row: 1; }
@@ -11785,19 +11961,12 @@ window.__ModuleLoader__.load({
         letter-spacing: -0.02em; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere;
       }
       .cs-detail-stat-hint { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
-      .cs-settings-board { display: flex; flex-direction: column; gap: 14px; }
-      .cs-settings-hero { display: flex; flex-direction: column; gap: 2px; }
-      .cs-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
-      .cs-settings-card { min-width: 0; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); align-self: stretch; display: flex; flex-direction: column; }
-      .cs-settings-card > h3 { margin: 0 0 4px; font-size: 13px; line-height: 20px; font-weight: 650; }
-      /* 卡片内容与高度一起铺开：外观卡片的两行均分多余留白。 */
-      .cs-settings-card > .cs-settings-row { flex: 1 1 auto; }
-      .cs-settings-wide { grid-column: 1 / -1; }
-      .cs-settings-recheck { margin-top: auto; justify-content: flex-start; }
+      .cs-settings-card { min-width: 0; padding: 14px 16px; border-radius: var(--cs-radius); border: 1px solid var(--cs-line); background: var(--cs-surface); align-self: start; display: flex; flex-direction: column; }
+      .cs-settings-recheck { justify-content: flex-start; }
       .cs-btn.is-primary { color: var(--cs-on-accent, #fff); background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
       .cs-btn.is-primary:hover:not(:disabled) { filter: brightness(1.05); }
       @media (max-width: 860px) {
-        .cs-trend-layout, .cs-settings-grid { grid-template-columns: 1fr; }
+        .cs-trend-layout { grid-template-columns: 1fr; }
         .cs-trend-layout > .cs-trend-card, .cs-trend-layout > .cs-trend-summary { grid-column: 1; grid-row: auto; }
       }
       /* 首屏放大：右上角纯图标按钮；放大态重新排版为整页统计，而不是把卡片简单拉大。 */
@@ -11895,6 +12064,8 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--cs-signal) 6%, transparent);
       }
       .cs-overview-metrics .cs-cycle-today:hover { background: transparent; }
+      /* 保留按压位移，同时让主卡说明浮层沿用视口坐标。 */
+      .cs-cycle-today:active { position: relative; top: 1px; transform: none; }
       .cs-overview-metrics > .cs-cycle.is-current {
         color: var(--cs-on-selection); background: var(--cs-selection);
       }
@@ -12011,10 +12182,16 @@ window.__ModuleLoader__.load({
       }
       .cs-hero-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
       .cs-hero-ring-track { stroke: var(--cs-ring-track); }
+      @property --cs-hero-ring-progress { syntax: '<number>'; inherits: false; initial-value: 0; }
       .cs-hero-ring-value {
         stroke: var(--cs-chart-active);
-        transition: stroke-dasharray 420ms var(--cs-ease), stroke 180ms var(--cs-ease);
+        stroke-dasharray: var(--cs-hero-ring-progress) calc(100 - var(--cs-hero-ring-progress));
+        /* 短弧始终保留圆头。最后一个百分点随弧长淡出，避免零长度的圆头停成一个点。 */
+        opacity: clamp(0, var(--cs-hero-ring-progress), 1);
+        transition: --cs-hero-ring-progress 420ms var(--cs-ease), stroke 180ms var(--cs-ease);
       }
+      .cs-hero-ring-value.cs-reveal-ring { animation-name: cs-hero-ring-draw; }
+      @keyframes cs-hero-ring-draw { from { --cs-hero-ring-progress: 0; } }
       /* 任务占比只换数据语义色：弧线与图例色块用任务紫，中心文字保持正文色。 */
       .cs-hero-ring.is-task .cs-hero-ring-value { stroke: var(--cs-task); }
       .cs-hero-ring-center {
@@ -12105,6 +12282,7 @@ window.__ModuleLoader__.load({
       @media (prefers-reduced-motion: reduce) {
         .cs-fs-button { transition: none !important; }
         .cs-hero-focus .cs-hero-num { transition: none !important; }
+        .cs-hero-ring-value.cs-reveal-ring { animation: none; transition: none; }
       }
       /* 条状图首屏：整页重排为按可用高度铺开的图表，再点右上角缩回。 */
       .cs-trend-card.has-zoom { position: relative; }
@@ -12164,12 +12342,13 @@ window.__ModuleLoader__.load({
         .cs-hero-focus, .cs-trend-focus, .cs-zoom-btn, .cs-zoom-btn::before,
         .cs-zoom-btn svg, .cs-icon-toggle, .cs-icon-toggle::before, .cs-icon-toggle svg,
         .cs-palette-signal, .cs-palette-ring, .cs-palette-toggle::after,
-        .cs-info button > svg, .cs-session-inspect .cs-detail-glyph,
+        .cs-session-inspect .cs-detail-glyph,
         .cs-inspector-open .cs-detail-glyph, .cs-review-icon.is-copy > svg rect,
         .cs-review-icon.is-copy > svg path, .cs-review-icon.is-export > svg,
         .cs-card-icon-btn, .cs-card-icon-btn::before, .cs-card-icon-btn .cs-detail-glyph
           { animation: none !important; transition: none !important; }
         .cs-trend-focus .cs-bar-group .cs-bar-pair { transition: none !important; }
+        .cs-page .cs-bar-group:is(.is-hot, :hover, :focus-visible) .cs-bar-pair { transform: none; }
       }
 
       /* 每日活跃热力图：全年、3m/6m 共用 7 行周网格，单月是 7 列日历。 */
@@ -12178,18 +12357,21 @@ window.__ModuleLoader__.load({
         position: relative; overflow: visible;
         display: flex; flex-direction: column; gap: 12px;
       }
-      /* 普通概览的周网格以近 3 个月的 14 周贴合卡宽为基准，近半年沿用同一格子尺寸；
-         单月改用卡片宽度均分列宽，全年保持通栏等比布局。 */
+      /* 普通概览以近 3 个月的 14 周贴合卡宽，近半年沿用同一格子尺寸。 */
       .cs-heatmap-card:not(.cs-heatmap-focus) {
         container-type: inline-size;
         --cs-heat-gap: 2px;
         --cs-heat-cell: clamp(9px, calc((100cqw - 30px - 13 * var(--cs-heat-gap)) / 14), 16px);
       }
-      /* 范围选择器：卡片右上角只留一枚范围图标，菜单按跨度与单月分组。 */
+      .cs-heatmap-card .cs-card-head { flex-wrap: nowrap; }
+      .cs-heatmap-card .cs-card-title, .cs-heatmap-card .cs-text-fade { min-width: 0; }
+      .cs-heatmap-card .cs-card-icon { flex: none; }
+      .cs-heatmap-card .cs-text-fade-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      /* 周期用一季、半年和整年的轮廓，单月保留数字日历。 */
       .heat-range { position: relative; display: inline-flex; vertical-align: middle; min-width: 0; }
       .heat-range-trigger {
         display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
-        color: var(--dsw-alias-label-secondary);
+        color: var(--cs-signal);
         background: transparent; border: 1px solid transparent; border-radius: 7px; cursor: pointer;
         transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
       }
@@ -12209,32 +12391,37 @@ window.__ModuleLoader__.load({
       .heat-range-glyph { display: block; overflow: visible; user-select: none; }
       .heat-range-glyph text { font-family: inherit; font-weight: 650; font-variant-numeric: tabular-nums; }
       .heat-range-menu {
-        position: fixed; z-index: 90; left: 0; top: 0; width: 252px; max-width: calc(100vw - 16px);
-        max-height: calc(100dvh - 24px); overflow-y: auto; padding: 9px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 11px;
-        background: var(--dsw-alias-bg-layer-1); box-shadow: 0 14px 34px rgba(0, 0, 0, .16);
+        position: fixed; z-index: 90; left: 0; top: 0; width: 236px; max-width: calc(100vw - 16px);
+        max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 9px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px;
+        background: var(--dsw-alias-bg-layer-1); box-shadow: 0 2px 8px #0001, 0 12px 30px #0002;
+        translate: 0 -4px; scale: .985; transform-origin: top right;
+        transition: translate 160ms var(--cs-ease), scale 160ms var(--cs-ease);
       }
+      .heat-range-menu[data-placement=top] { translate: 0 4px; transform-origin: bottom right; }
+      .heat-range-menu[data-open=true] { translate: none; scale: 1; }
       .heat-range-menu[hidden] { display: none !important; }
+      @starting-style {
+        .heat-range-menu[data-open=true] { translate: 0 -4px; scale: .985; }
+        .heat-range-menu[data-open=true][data-placement=top] { translate: 0 4px; }
+      }
       .heat-range-section + .heat-range-section { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .heat-range-caption { display: block; margin: 0 0 6px 3px; font-size: 10px; line-height: 12px; letter-spacing: .06em; color: var(--dsw-alias-label-secondary); }
-      .heat-range-tiles { display: grid; gap: 4px; }
-      .heat-range-tiles.is-spans { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .heat-range-tiles.is-months { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .heat-range-caption { display: block; margin: 0 0 5px 3px; font-size: 11px; line-height: 14px; color: var(--dsw-alias-label-secondary); }
+      .heat-range-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
       .heat-range-tile {
         display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0;
-        padding: 4px 6px; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
-        border-radius: 7px;
-        background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, transparent);
-        color: var(--dsw-alias-label-primary);
+        padding: 4px 6px; border: 1px solid transparent; border-radius: 7px;
+        background: transparent; color: var(--dsw-alias-label-primary);
         font: inherit; font-size: 11.5px; line-height: 16px; cursor: pointer;
-        transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+        transition: background-color 155ms var(--cs-ease), border-color 155ms var(--cs-ease), color 155ms var(--cs-ease), scale 120ms var(--cs-ease);
       }
-      .heat-range-tile.is-span { flex-direction: column; gap: 2px; min-height: 54px; }
-      .heat-range-tile.is-month { min-height: 32px; gap: 4px; padding: 4px; }
+      .heat-range-tile.is-span { flex-direction: column; gap: 3px; min-height: 49px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 62%, transparent); }
+      .heat-range-tile.is-month { min-height: 30px; padding: 3px; font-variant-numeric: tabular-nums; }
       .heat-range-tile:hover, .heat-range-tile.is-active {
         border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, var(--dsw-alias-border-l1));
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
       }
+      .heat-range-tile:active { scale: .96; }
       .heat-range-tile:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
       .heat-range-tile.is-on {
         color: var(--dsw-alias-brand-primary);
@@ -12244,7 +12431,8 @@ window.__ModuleLoader__.load({
       }
       .heat-range-tile-glyph { display: grid; place-items: center; color: color-mix(in srgb, var(--cs-signal) 78%, var(--dsw-alias-label-secondary)); }
       .heat-range-tile.is-on .heat-range-tile-glyph { color: currentColor; }
-      .heat-range-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .heat-range-tile-label { min-width: 0; text-align: center; }
+      @media (pointer: coarse) { .heat-range-tile.is-month { min-height: 36px; } }
       .heat-card-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
       /* 范围汇总收进模块图标的说明浮层：色带下方用细线隔开覆盖度圆环与两份读数。 */
       .cs-heat-legend-summary {
@@ -12378,6 +12566,7 @@ window.__ModuleLoader__.load({
         border-radius: 3px 3px 0 0;
         transition: height 200ms var(--cs-ease);
       }
+      .heat-month-bar:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
       .cs-month-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--cs-heat-3); }
       /* 月度条沿用每日热力图的 0–5 级色阶：最高月用最深一级，最低有记录月用最浅一级。 */
       .heat-month-bar.is-level-0 .cs-month-fill { background: var(--cs-heat-0); }
@@ -12392,34 +12581,48 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary); white-space: nowrap;
       }
 
-      /* 单月：7 列日历与周网格共用同一格子尺寸，不再把日历撑到整张卡宽。 */
+      /* 紧凑卡片按七行周网格、刻度和悬停空间定高。第二行预留原生滚动条的实际高度。 */
+      .heat-compact-plot {
+        --cs-heat-grid-height: calc(7 * var(--cs-heat-cell) + 6 * var(--cs-heat-gap));
+        --cs-heat-plot-height: calc(var(--cs-heat-grid-height) + 24px);
+        flex: none; display: grid; align-items: center;
+        grid-template: var(--cs-heat-plot-height) auto / minmax(0, 1fr);
+      }
+      .heat-compact-plot::before { content: ''; grid-area: 2 / 1; overflow-x: scroll; visibility: hidden; }
+      .heat-compact-plot::before, .heat-compact-plot .heatmap-body { scrollbar-width: thin; }
+      .heat-compact-plot > * { grid-area: 1 / 1 / 3; }
+      .heat-compact-plot .heatmap-body { align-self: start; }
+      .heat-compact-plot > .heat-month-layout {
+        grid-area: 1 / 1; display: grid; grid-template-columns: max-content minmax(0, 1fr);
+        align-items: center; gap: clamp(8px, 4cqi, 16px); padding-inline: 2px;
+      }
+      /* 方格边长由周数和绘图区高度共同决定，日历右侧给当前月份的汇总。 */
+      .heat-compact-plot .heat-month {
+        --cs-heat-month-cell: min(
+          calc((var(--cs-heat-plot-height) - 17px - var(--cs-heat-month-weeks) * var(--cs-heat-gap)) / var(--cs-heat-month-weeks)),
+          calc((64cqi - 6 * var(--cs-heat-gap)) / 7));
+      }
       .heat-month {
-        display: flex; flex-direction: column; gap: var(--cs-heat-gap);
-        width: calc(7 * var(--cs-heat-cell) + 6 * var(--cs-heat-gap));
-        max-width: 100%; min-width: 0; margin-inline: auto;
+        display: grid; width: max-content; max-width: 100%; gap: var(--cs-heat-gap);
       }
-      /* 普通概览的单月按卡宽铺满：列宽均分，格子保持正方形；260px 上限让 6 行日历仍落在首屏内。 */
-      .cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month {
-        width: 100%; max-width: 260px;
-      }
-      .cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month-grid {
-        grid-auto-rows: auto;
-      }
-      .cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month .heat-cell {
-        width: auto; height: auto; aspect-ratio: 1; border-radius: 5px;
+      .heat-month-weekdays, .heat-month-grid {
+        display: grid; grid-template-columns: repeat(7, var(--cs-heat-month-cell)); gap: var(--cs-heat-gap);
       }
       .heat-month-weekdays {
-        display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--cs-heat-gap);
         font-size: 10px; line-height: 12px; text-align: center;
         color: var(--dsw-alias-label-secondary);
       }
-      .heat-month-grid {
-        display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--cs-heat-gap);
-        min-width: 0;
-      }
       .heat-month .heat-cell {
-        width: auto; height: auto; min-width: 0; aspect-ratio: 1;
-        border-radius: 5px;
+        width: var(--cs-heat-month-cell); height: auto; aspect-ratio: 1;
+      }
+      .heat-month .heat-cell[role="button"]:is(:hover, :focus-visible) { transform: scale(1.16); }
+      .heat-month-summary {
+        min-width: 0; display: grid; align-content: center; gap: 7px; margin: 0;
+        padding: 4px 0 4px clamp(6px, 2.5cqi, 12px); border-inline-start: 1px solid var(--cs-line);
+        color: var(--cs-ink-2); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere;
+      }
+      .heat-month-summary dd {
+        margin: 2px 0 0; color: var(--cs-signal-deep); font: 650 clamp(11px, 5.6cqi, 13px)/1.25 var(--cs-mono);
       }
       @media (max-width: 600px) {
         .cs-heatmap-card { --cs-heat-cell: clamp(9px, 3vw, 13px); --cs-heat-gap: 2px; }
@@ -12493,8 +12696,15 @@ window.__ModuleLoader__.load({
       .cs-heatmap-focus .heat-months span { position: static; }
       .cs-heatmap-focus .heat-year { flex: 1 1 auto; }
       .cs-heatmap-focus .heat-year-grid { width: 100%; }
-      .cs-heatmap-focus[data-layout="month"] .heat-month { width: min(100%, clamp(220px, 60svh, 620px)); margin: 0 auto; }
-      .cs-heatmap-focus .heat-month-grid { width: 100%; }
+      .cs-heatmap-focus[data-layout="month"] .heat-month {
+        --cs-heat-month-cell: min(clamp(24px, 6svh, 49px), calc((100cqi - 6 * var(--cs-heat-gap) - 8px) / 7));
+        margin-inline: auto;
+      }
+      @container cs-overview (min-width: 691px) {
+        .heat-focus-layout.is-month { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+        .heat-focus-layout.is-month .heat-focus-bottom { display: contents; }
+        .heat-focus-layout.is-month .heat-focus-bars { grid-column: 1 / -1; }
+      }
       .heat-focus-bottom {
         display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
         gap: 26px; align-items: end; flex: 0 0 auto;
@@ -12533,7 +12743,6 @@ window.__ModuleLoader__.load({
         .heat-focus-panel .cs-fs-item b { font-size: 18px; line-height: 23px; }
         .cs-heatmap-focus .heat-month-bars { height: clamp(76px, 12svh, 120px); }
         .heat-focus-layout.is-year .heat-focus-bars { height: clamp(96px, 24svh, 230px); }
-        .cs-heatmap-focus[data-layout="month"] .heat-month { width: min(100%, clamp(220px, 46svh, 420px)); }
       }
       @container cs-overview (max-width: 450px) {
         .heat-focus-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -12618,9 +12827,6 @@ window.__ModuleLoader__.load({
         .cs-overview-bottom .cs-recent .cs-card-head { margin-bottom: 4px; }
         .cs-overview-bottom .cs-recent-row { min-height: 0; padding-block: 2px; }
       }
-      /* 设置页留白：卡片按自然高度排，不再把两行卡强行拉到四行卡的高度。 */
-      .cs-settings-grid { gap: 10px; align-content: start; }
-      .cs-settings-card { align-self: start; }
       .cs-settings-card > .cs-settings-row { flex: 0 0 auto; }
       .cs-data-file { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; padding-top: 8px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
       .cs-import-file-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-primary); }
@@ -12642,6 +12848,9 @@ window.__ModuleLoader__.load({
       .cs-details-sort .cs-select-btn { min-height: 34px; font-size: 12px; }
       .cs-record-columns { display: grid; grid-template-columns: minmax(0, 1fr) 285px; margin-top: 12px; border-top: 1px solid var(--cs-line); }
       .cs-record-columns .cs-workspace-list { min-width: 0; padding-right: 18px; }
+      .cs-record-empty { display: grid; justify-items: center; gap: 8px; padding: 24px 12px 18px; border-block-start: 1px solid var(--cs-line); }
+      .cs-record-empty > svg { color: var(--cs-ink-2); }
+      .cs-record-empty > p { margin: 0; color: var(--cs-ink-2); font-size: 13px; }
       .cs-sessions-tools { display: flex; align-items: center; gap: 18px; }
       .cs-record-footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--cs-line); margin-top: 12px; padding: 12px 0 4px; font-size: 11px; color: var(--cs-ink-2); }
       .cs-session-inspector { display: flex; flex-direction: column; gap: 15px; align-self: start; min-width: 0; padding: 20px 0 20px 20px; border-left: 1px solid var(--cs-line); position: sticky; top: 12px; }
@@ -12886,11 +13095,9 @@ window.__ModuleLoader__.load({
       .cs-settings-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
       .cs-settings-switch input { width: 16px; height: 16px; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
       .cs-time-tools-settings { display: grid; gap: 12px 20px; }
-      .cs-settings-tools-card { grid-column: 1 / -1; }
-      .cs-settings-board .cs-time-tools-settings { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
       .cs-time-tools-settings section { min-width: 0; }
       .cs-time-tools-settings h3 { margin: 0 0 2px; font-size: 13px; font-weight: 650; }
-      .cs-tools-settings-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 7px; }
+      .cs-tools-settings-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 7px; }
       .cs-model-catalog-refresh {
         appearance: none; padding: 4px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px;
         background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer;
@@ -12898,39 +13105,96 @@ window.__ModuleLoader__.load({
       .cs-model-catalog-refresh:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); }
       .cs-model-catalog-refresh:disabled { opacity: .6; cursor: default; }
       .cs-model-catalog-refresh:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-      .cs-analysis-model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-      .cs-analysis-model-fields .cs-analysis-field { display: grid; gap: 4px; min-width: 0; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .cs-analysis-model-fields { margin-top: 4px; }
+      .cs-analysis-model-fields .cs-settings-row { grid-template-columns: minmax(62px, .35fr) minmax(0, 1fr); padding-block: 5px; }
+      .cs-analysis-model-fields .cs-settings-row:last-child { border-bottom: 0; }
+      .cs-analysis-model-fields .cs-select { width: 100%; min-width: 0; }
       .cs-analysis-model-fields .cs-select-btn { min-width: 0; width: 100%; }
       .cs-analysis-model-settings .cs-settings-status { margin: 6px 0 0; overflow-wrap: anywhere; }
       .cs-analysis-model-settings .cs-settings-row-hint { overflow-wrap: anywhere; }
-      .cs-timer-reminder-settings { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 12px; }
-      .cs-settings-board .cs-timer-reminder-settings { border-top: 0; border-inline-start: 1px solid var(--dsw-alias-border-l1); padding: 0 0 0 16px; }
+      .cs-timer-reminder-settings { display: grid; gap: 14px; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 12px; }
+      .cs-timer-reminder-settings h3 { margin: 0 0 4px; font-size: 14px; }
+      .cs-settings-card > .cs-timer-reminder-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; border: 0; padding: 0; }
+      .cs-timer-reminder-settings .cs-settings-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .cs-settings-card .cs-timer-reminder-settings .cs-settings-row { padding-block: 4px; }
+      .cs-timer-reminder-settings .cs-settings-row:last-child { border-block-end: 0; }
       .cs-timer-reminder-settings .cs-settings-switch { margin: 5px 0 2px; }
+      .cs-reminder-audio { display: grid; gap: 2px; padding-block-start: 8px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+      .cs-settings-card .cs-reminder-audio { grid-column: 1 / -1; grid-template-columns: auto repeat(2, minmax(0, 1fr)); align-items: center; gap: 6px; }
+      .cs-reminder-audio h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+      .cs-reminder-audio h3 svg { color: var(--dsw-alias-brand-primary); flex: none; }
+      .cs-settings-toggle { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+        gap: 7px; min-height: 29px; padding: 3px 5px; border-radius: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px;
+        cursor: pointer; transition: color 150ms var(--cs-ease), background-color 150ms var(--cs-ease); }
+      .cs-settings-toggle:not(:has(input:disabled)):is(:hover, :focus-within) { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+      .cs-settings-toggle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+      .cs-settings-toggle.is-control { display: inline-grid; min-width: 38px; min-height: 30px; grid-template-columns: auto; justify-content: center; padding: 0; }
+      .cs-settings-toggle:has(input:disabled) { cursor: default; opacity: .6; }
+      .cs-settings-toggle-track { box-sizing: border-box; display: flex; align-items: center; width: 30px; height: 17px; padding: 2px;
+        border: 1px solid color-mix(in srgb, var(--dsw-alias-label-secondary) 54%, transparent); border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-1); transition: background-color 150ms var(--cs-ease), border-color 150ms var(--cs-ease); }
+      .cs-settings-toggle-track::after { content: ''; width: 11px; height: 11px; border-radius: 50%;
+        background: var(--dsw-alias-label-secondary); transition: translate 160ms var(--cs-ease), background-color 150ms var(--cs-ease); }
+      .cs-settings-toggle input:checked + .cs-settings-toggle-track { border-color: var(--dsw-alias-brand-primary);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 15%, var(--dsw-alias-bg-layer-1)); }
+      .cs-settings-toggle input:checked + .cs-settings-toggle-track::after { translate: 13px 0; background: var(--dsw-alias-brand-primary); }
+      .cs-settings-toggle input:focus-visible + .cs-settings-toggle-track { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+      @media (prefers-reduced-motion: reduce) {
+        .cs-settings-toggle, .cs-settings-toggle-track, .cs-settings-toggle-track::after { transition: none; }
+      }
       .cs-timer-preset .cs-settings-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; gap: 7px; padding: 4px 0; border: 0; }
       .cs-timer-preset .cs-settings-label { display: flex; align-items: center; }
       .cs-timer-preset .cs-settings-control { gap: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
       .cs-timer-preset .cs-settings-control input[type="number"] { min-width: 0; width: 75px; padding: 4px 7px; font-variant-numeric: tabular-nums; }
       .cs-timer-preset .cs-settings-control input[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
       .cs-timer-preset .cs-settings-status { margin: 0 0 4px; }
-      @media (max-width: 620px) {
-        .cs-settings-board .cs-time-tools-settings { grid-template-columns: minmax(0, 1fr); }
-        .cs-settings-board .cs-timer-reminder-settings { border: 0; border-top: 1px solid var(--dsw-alias-border-l1); padding: 12px 0 0; }
+
+      .cs-settings-board { display: grid; align-content: start; gap: 12px; }
+      .cs-settings-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-inline-start: auto; }
+      .cs-settings-card-head, .cs-settings-heading-with-info { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 3px 5px; }
+      .cs-settings-card-head { justify-content: space-between; }
+      .cs-settings-heading-with-info > h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 650; }
+      .cs-info > .cs-settings-help { width: 24px; height: 24px; transition: opacity 130ms var(--cs-ease, ease); }
+      .cs-info > .cs-settings-help:is(:hover, :focus-visible) {
+        color: var(--dsw-alias-brand-primary);
+        background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
       }
-      /* Dashboard 设置：12 列双栏板。统计与数字格式在上，外观/初始化/通知/数据交错排布，
-         宽屏利用横向空间，窄屏自动回到单列；同一排的卡片撑满行高，底边与侧边保持齐平。 */
-      .cs-settings-board .cs-settings-grid {
-        grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; align-items: stretch;
+      .cs-info > .cs-settings-help:is(:hover, :focus-visible) > svg { transform: none; }
+      /* 说明跟随各自模块，预留标题行中的位置，淡入时不改布局。 */
+      @media (hover: hover) {
+        .cs-settings .cs-settings-help { opacity: 0; pointer-events: none; }
+        .cs-settings-help-area:hover > .cs-info > .cs-settings-help,
+        .cs-settings-help-area:hover > .cs-settings-heading-with-info > .cs-info > .cs-settings-help,
+        .cs-settings-help-area:hover > :is(.cs-settings-card-head, .cs-tools-settings-head) > .cs-settings-heading-with-info > .cs-info > .cs-settings-help,
+        .cs-settings .cs-settings-help:focus-visible { opacity: 1; pointer-events: auto; }
       }
-      .cs-settings-board .cs-settings-card { padding: 17px 18px; align-self: stretch; }
-      .cs-settings-main { grid-column: span 7; }
-      .cs-settings-side { grid-column: span 5; }
-      .cs-settings-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-      .cs-settings-card-head h3 { margin: 0; font-size: 13px; line-height: 19px; font-weight: 650; }
-      .cs-settings-heading-with-info { min-width: 0; display: flex; align-items: center; margin-bottom: 4px; }
-      .cs-settings .cs-settings-heading-with-info h3 { margin: 0; font-size: 13px; line-height: 20px; font-weight: 650; }
-      .cs-settings-card-sub { margin: 2px 0 0; font-size: 11.5px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
-      .cs-settings-feedback { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; max-width: 45%; text-align: right; }
-      .cs-settings-feedback .cs-settings-status { font-size: 11px; }
+      .cs-sidebar-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-block-start: 5px; font-size: 11px; color: var(--cs-ink-2, var(--dsw-alias-label-secondary)); }
+      .cs-settings .cs-sidebar-preview .dsh-timespan-nav-entry {
+        width: auto; padding: 3px 7px; background: var(--cs-surface-2, var(--dsw-alias-bg-layer-2));
+        color: var(--dsw-alias-label-primary);
+      }
+      .cs-settings .cs-sidebar-preview .dsh-timespan-nav-entry.is-dot-end:has(.dsh-timespan-nav-dot) { min-width: 136px; }
+      .cs-settings .cs-sidebar-preview .dsh-timespan-nav-time { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .cs-settings-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .cs-settings-columns > .cs-settings-card { align-self: stretch; container: cs-preferences-card / inline-size; }
+      .cs-settings-maintenance { border: 1px solid var(--cs-line); border-radius: var(--cs-radius); background: var(--cs-surface); }
+      .cs-settings-maintenance > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; font-size: 14px; font-weight: 650; border-radius: inherit; }
+      .cs-settings-maintenance > summary > svg { color: var(--cs-signal); }
+      .cs-settings-maintenance .cs-triangle { margin-inline-start: auto; }
+      .cs-settings-maintenance[open] > summary .cs-triangle { transform: rotate(90deg); }
+      .cs-settings-maintenance-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; padding: 8px 16px 14px; border-block-start: 1px solid var(--cs-line); }
+      .cs-settings-maintenance-content > .cs-settings-card { padding: 6px 0; border: 0; border-radius: 0; }
+      .cs-settings-maintenance-content > .cs-data-card { grid-row: span 2; }
+      .cs-settings-maintenance > summary:focus-visible, #cs-settings-analysis:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+      .cs-appearance-card .cs-format-section { border-top: 1px solid var(--dsw-alias-border-l1); margin-top: 10px; padding-top: 9px; }
+      @container cs-shell (max-width: 830px) {
+        .cs-settings-columns { grid-template-columns: minmax(0, 1fr); }
+      }
+      @container cs-shell (max-width: 690px) {
+        .cs-settings-maintenance-content { grid-template-columns: minmax(0, 1fr); }
+        .cs-settings-maintenance-content > .cs-data-card { grid-row: auto; }
+        .cs-settings-maintenance-content > .cs-settings-card + .cs-settings-card { border-block-start: 1px solid var(--cs-line); padding-block-start: 10px; }
+      }
       .cs-settings-scope {
         flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1);
         color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; letter-spacing: .02em;
@@ -12938,73 +13202,28 @@ window.__ModuleLoader__.load({
       .cs-settings-list { display: flex; flex-direction: column; margin-top: 6px; }
       .cs-settings-list .cs-settings-row:last-child { border-bottom: 0; padding-bottom: 1px; }
       .cs-settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-      .cs-settings-sections h4 { margin: 0 0 5px; font-size: 11px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+      .cs-settings-sections h4 { margin: 0 0 3px; padding-block-end: 5px; border-block-end: 1px solid var(--cs-line); font-size: 12px; line-height: 18px; font-weight: 600; color: var(--cs-signal); }
       .cs-settings-sections .cs-settings-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; min-height: 42px; padding: 5px 0; }
       .cs-settings-sections .cs-settings-label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
-      .cs-settings-sections .cs-info-tip { font-size: 13px; line-height: 1.65; }
       .cs-settings-sections .cs-settings-control { justify-content: flex-end; gap: 4px; }
       .cs-settings-sections .cs-settings-select .cs-select-btn { min-width: 88px; }
-      .cs-settings-sections .cs-settings-switch { font-size: 11px; gap: 5px; }
       .cs-settings-sections .cs-settings-row:last-child { border-bottom: 0; }
-      .cs-settings-board .cs-format-card { align-self: stretch; }
-      /* 设置说明随对应的行或卡片出现，保留键盘与触屏入口。 */
-      .cs-row-info {
-        display: inline-flex; margin-left: 5px; vertical-align: middle;
-        opacity: 0; transition: opacity 140ms ease;
-      }
-      /* 缩放只放在按钮上：包装层一旦有 transform，固定定位的提示会以它为包含块而跳位。 */
-      .cs-row-info .cs-info > button { transform: translateY(1px) scale(.92); transition: transform 140ms ease; }
-      :is(.cs-settings-row, .cs-settings-info-region):is(:hover, :focus-within) .cs-row-info { opacity: 1; }
-      :is(.cs-settings-row, .cs-settings-info-region):is(:hover, :focus-within) .cs-row-info .cs-info > button { transform: none; }
-      @media (hover: none) { .cs-row-info { opacity: 1; } .cs-row-info .cs-info > button { transform: none; } }
-      @media (prefers-reduced-motion: reduce) { .cs-row-info, .cs-row-info .cs-info > button { transition: none; } }
-      /* 分析模型在设置板里不再拉满整行：两个下拉各自封顶，和上方统计行保持同一密度。 */
-      .cs-settings-board .cs-analysis-model-fields { grid-template-columns: repeat(2, minmax(0, 230px)); justify-content: start; }
-      .cs-settings-board .cs-format-card .cs-format-section {
-        display: flex; flex: 1 1 auto; flex-direction: column; height: 100%;
-      }
-      /* 与左侧统计卡同高时，六档排成两列三行，竖向居中。 */
-      @media (min-width: 1101px) {
-        .cs-settings-board .cs-format-grid {
-          display: grid; flex: 1 1 auto; grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 6px; align-content: center;
-        }
-        .cs-settings-board .cs-format-opt {
-          flex: none; min-height: 32px; justify-content: flex-start; padding: 5px 9px;
-        }
-      }
-      .cs-format-live { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 10px; padding: 10px 0; border-top: 1px solid var(--dsw-alias-border-l1); margin-top: 10px; }
+      .cs-data-file .cs-settings-row-hint { flex-basis: 100%; }
       .cs-data-danger { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .cs-format-live-value, .cs-format-sidebar { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
-      .cs-format-sidebar { align-items: flex-end; }
-      .cs-format-live-value > span, .cs-format-sidebar > span:first-child { font-size: 11px; color: var(--dsw-alias-label-secondary); flex: none; }
-      .cs-format-live-value b { font: 600 20px/1.4 ui-monospace, Consolas, monospace; }
-      .cs-format-sidebar > .dsh-timespan-nav-entry { width: auto; min-width: 120px; max-width: 220px; padding: 4px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); }
-      .cs-format-shared {
-        margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l1);
-        font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary);
-      }
-      /* 最底一排两张卡共享行高，底边保持齐平；内容多的数据管理决定这一排的高度。 */
-      .cs-settings-board .cs-notices-card,
-      .cs-settings-board .cs-data-card { align-self: stretch; }
-      /* 初始化设置与左侧外观卡同高：卡片撑满整行，按钮组沉到卡片底部。 */
-      .cs-settings-board .cs-settings-reset-card { align-self: stretch; }
-      .cs-settings-board .cs-settings-reset-card > :last-child { margin-top: auto; }
       .cs-appearance-panel {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
         padding-top: 8px;
       }
       .cs-appearance-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-      .cs-appearance-options, .cs-palette-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-      .cs-appearance-group:has(.cs-palette-options) { container: cs-palette-options / inline-size; }
-      .cs-palette-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      @container cs-palette-options (max-width: 280px) { .cs-palette-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .cs-appearance-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+      .cs-palette-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
       .cs-appearance-opt, .cs-palette-opt {
-        position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
-        padding: 7px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px;
+        position: relative; min-width: 0; padding: 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
         background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
         transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
       }
+      .cs-appearance-opt { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 65px; padding-inline: 4px; }
+      .cs-palette-opt { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; min-height: 30px; padding: 4px 5px; }
       .cs-appearance-opt:hover, .cs-palette-opt:hover { border-color: var(--dsw-alias-label-secondary); }
       .cs-appearance-opt:active, .cs-palette-opt:active { transform: scale(.985); }
       .cs-appearance-opt:focus-visible, .cs-palette-opt:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
@@ -13013,7 +13232,7 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent);
       }
       .cs-appearance-preview {
-        display: flex; gap: 4px; width: 100%; height: 28px; padding: 4px; border-radius: 6px;
+        display: flex; gap: 4px; width: 100%; height: 25px; padding: 4px; border-radius: 5px;
         border: 1px solid var(--dsw-alias-border-l1); background: #f4f6f8; color: #48525c; overflow: hidden;
       }
       .cs-appearance-preview-side { display: block; width: 12px; height: 100%; border-radius: 3px; background: currentColor; opacity: .18; flex: none; }
@@ -13028,46 +13247,28 @@ window.__ModuleLoader__.load({
         width: 14px; height: 14px; border-radius: 50%; background: var(--dsw-alias-brand-primary);
         color: #fff; font-size: 9px; line-height: 1;
       }
-      .cs-palette-preview { display: flex; gap: 4px; width: 100%; }
-      .cs-palette-preview i { display: block; flex: 1 1 0; height: 28px; border-radius: 5px; background: var(--cs-swatch-1); }
+      .cs-palette-opt .cs-appearance-check { position: static; width: 12px; height: 12px; font-size: 8px; }
+      .cs-palette-preview { display: flex; width: 16px; border-radius: 3px; overflow: hidden; }
+      .cs-palette-preview i { display: block; flex: 1 1 0; height: 16px; background: var(--cs-swatch-1); }
       .cs-palette-preview i:nth-child(2) { background: var(--cs-swatch-2); }
       .cs-palette-preview i:nth-child(3) { background: var(--cs-swatch-3); }
       .cs-palette-opt.cs-palette-blue { --cs-swatch-1: #133463; --cs-swatch-2: #1F4E94; --cs-swatch-3: #79B3F9; }
       .cs-palette-opt.cs-palette-stone { --cs-swatch-1: #2b3033; --cs-swatch-2: #4a5155; --cs-swatch-3: #aeb6b9; }
       .cs-palette-opt.cs-palette-cyan { --cs-swatch-1: #0C4A52; --cs-swatch-2: #0E7490; --cs-swatch-3: #67E8F9; }
       .cs-palette-opt.cs-palette-coral { --cs-swatch-1: #7E291F; --cs-swatch-2: #FF5B3B; --cs-swatch-3: #FFBAA7; }
-      @media (max-width: 1100px) {
-        .cs-settings-board .cs-settings-grid { grid-template-columns: minmax(0, 1fr); }
-        .cs-settings-main, .cs-settings-side { grid-column: 1 / -1; }
+      @container cs-preferences-card (max-width: 375px) {
+        .cs-appearance-panel, .cs-settings-sections, .cs-settings-card > .cs-timer-reminder-settings { grid-template-columns: minmax(0, 1fr); }
+        .cs-settings-sections { gap: 12px; }
+        .cs-settings-card .cs-reminder-audio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .cs-reminder-audio h3 { grid-column: 1 / -1; }
       }
-      @media (max-width: 760px) {
-        .cs-appearance-panel, .cs-settings-sections { grid-template-columns: 1fr; }
-      }
-      /* 数字格式：五档压成一条横向选项条，标题右侧只留一枚实时预览。 */
+      /* 数字格式：六档固定示例分两列。 */
       .cs-format-section { gap: 0; }
-      .cs-format-head {
-        display: flex; align-items: flex-start; justify-content: space-between;
-        gap: 8px 10px; flex-wrap: wrap; margin-bottom: 7px;
-      }
-      .cs-format-heading { min-width: 0; }
-      .cs-format-heading > h3 {
-        margin: 0 0 2px; font-size: 13px; line-height: 19px; font-weight: 650;
-        color: var(--dsw-alias-label-primary);
-      }
-      .cs-format-preview {
-        display: inline-flex; align-items: baseline; gap: 6px; flex: none;
-        padding: 2px 8px; border-radius: 999px;
-        background: var(--dsw-alias-bg-layer-2);
-      }
-      .cs-format-preview span { font-size: 10px; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
-      .cs-format-preview b {
-        font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-        font-variant-numeric: tabular-nums; font-size: 11.5px; line-height: 17px;
-      }
+      .cs-format-section > .cs-settings-heading-with-info { margin-block-end: 7px; }
       .cs-format-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
       .cs-format-opt {
         display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-        min-width: 0; min-height: 34px; padding: 5px 7px; flex-wrap: wrap;
+        min-width: 0; min-height: 32px; padding: 5px 7px; flex-wrap: wrap;
         border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px;
         background: transparent; color: inherit; font: inherit; cursor: pointer;
         transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
@@ -13086,18 +13287,6 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-label-secondary) 42%, transparent);
       }
       .cs-format-opt span { font-size: 11px; color: var(--dsw-alias-label-secondary); }
-      .cs-format-preview-value { display: inline-block; animation: cs-format-time-swap 160ms ease-out both; }
-      @keyframes cs-format-time-swap {
-        from { opacity: 0; }
-        to { opacity: 1; }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .cs-format-preview-value { animation: none !important; }
-      }
-      @media (max-width: 620px) {
-        .cs-format-head { align-items: flex-start; flex-direction: column; gap: 6px; }
-        .cs-format-opt { flex-basis: calc(50% - 3px); }
-      }
       /* 初始化设置：默认状态只用文案说明，展开后才出现二次确认。 */
       .cs-settings-reset-group { gap: 6px; }
       .cs-settings-reset-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -13108,7 +13297,7 @@ window.__ModuleLoader__.load({
       }
       .cs-settings-reset-confirm strong { display: block; margin-bottom: 4px; font-size: 13px; }
       .cs-settings-reset-confirm p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
-      /* 保存按钮组与上方内容拉开留白；独立挂载的设置页也统一 30–32px 按钮高度。 */
+      /* 宿主设置的反馈与重试区域。 */
       .cs-settings-footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; }
       .cs-btn { min-height: 30px; padding: 5px 12px; }
       .cs-btn.is-icon { display: inline-flex; align-items: center; gap: 6px; }
@@ -13133,7 +13322,6 @@ window.__ModuleLoader__.load({
       }
       @media (prefers-reduced-motion: reduce) {
         .cs-settings *, .cs-settings *::before, .cs-settings *::after { transition-duration: 0s; animation-duration: 0s; }
-        .cs-page .cs-bar-group:is(.is-hot, :hover, :focus-visible) .cs-bar-pair { transform: none; }
       }
     `
 
@@ -13159,6 +13347,7 @@ window.__ModuleLoader__.load({
 
         // 活跃采集不依赖侧边栏入口是否固定；放在始终挂载的 frame-wide overlay。
         const timerClient = createTimerClient(ctx)
+        const PlanMount = createPlanMount(ctx)
         const commandFeedback = { publish: null }
         const reviewNavigation = { pending: null, receive: null, revision: 0 }
         ctx.slots.inject('shell.overlay', () =>
@@ -13167,7 +13356,7 @@ window.__ModuleLoader__.load({
               name: 'shell.overlay',
               id: 'dsh-timespan-presence',
             },
-            createPresenceReporter(ctx, timerClient, commandFeedback),
+            createPresenceReporter(ctx, timerClient, commandFeedback, PlanMount),
           ),
         )
 
@@ -13192,7 +13381,7 @@ window.__ModuleLoader__.load({
               locale: NS,
               inject: () => ({ t }),
             },
-            createPage(ctx, timerClient, reviewNavigation),
+            createPage(ctx, timerClient, reviewNavigation, PlanMount),
           ),
         )
         if (typeof ctx.inject === 'function') ctx.inject(['commandUi', 'remote', 'remote.commands', 'sessions', 'layout'], (scope) => {

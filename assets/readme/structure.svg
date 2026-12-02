@@ -60,7 +60,7 @@
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">client.js</text>
       <rect x="804" y="166" width="78" height="26" rx="13" fill="#e7f0fe" stroke="#b9cdf0" stroke-width="1.2"/>
       <text x="843" y="184" text-anchor="middle" font-size="13" fill="#1f4e94">Client 半</text>
-      <text x="648" y="220" font-size="18" fill="#42494e">侧栏 · 计时浮窗 · 五个仪表盘模块</text>
+      <text x="648" y="220" font-size="18" fill="#42494e">侧栏 · 提醒浮窗 · 六个仪表盘视图</text>
     </g>
 
     <!-- 连接线：入口 → 模块层 -->
@@ -72,8 +72,8 @@
       <rect x="72" y="270" width="320" height="100" rx="12" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.5"/>
       <text x="88" y="298" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">src/domain/</text>
-      <text x="88" y="326" font-size="18" fill="#42494e">领域层 · 8 个模块</text>
-      <text x="88" y="352" font-size="18" fill="#606568">自动统计与独立计时</text>
+      <text x="88" y="326" font-size="18" fill="#42494e">领域层 · 9 个模块</text>
+      <text x="88" y="352" font-size="18" fill="#606568">自动统计、手动计时与计划</text>
 
       <rect x="408" y="270" width="270" height="100" rx="12" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.5"/>
       <text x="424" y="298" font-size="20" font-weight="700" fill="#181a1c"
@@ -94,12 +94,12 @@
       <rect x="72" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="88" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">test/</text>
-      <text x="88" y="445" font-size="18" fill="#606568">16 个 node:test 测试文件</text>
+      <text x="88" y="445" font-size="18" fill="#606568">18 个 node:test 测试文件</text>
 
       <rect x="340" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="356" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">docs/adr/</text>
-      <text x="356" y="445" font-size="18" fill="#606568">12 篇架构决策记录</text>
+      <text x="356" y="445" font-size="18" fill="#606568">13 篇架构决策记录</text>
 
       <rect x="608" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="624" y="416" font-size="20" font-weight="700" fill="#181a1c"

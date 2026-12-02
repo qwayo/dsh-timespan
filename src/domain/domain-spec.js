@@ -9,6 +9,7 @@
  * 让插件保持零运行时依赖，同时继续由存储域在 open 时校验每一条已存记录。
  */
 
+import { emptyTimePlan, parseTimePlan } from './time-plan.js'
 import { normalizeBackfillStatus } from './backfill.js'
 import { emptyManualTimer, parseManualTimer } from './manual-timer.js'
 import { isPeriod, PERIODS } from './periods.js'
@@ -46,6 +47,7 @@ function initialMeta() {
     // 设置项是唯一权威副本；旧版本没有这一字段时，open 的 schema 会补出默认值。
     settings: { ...DEFAULT_SETTINGS },
     timer: emptyManualTimer(),
+    timePlan: emptyTimePlan(),
   }
 }
 
@@ -59,6 +61,7 @@ function parseMeta(value) {
     backfill: normalizeBackfillStatus(value.backfill),
     settings: normalizeSettings(value.settings),
     timer: parseManualTimer(value.timer),
+    timePlan: parseTimePlan(value.timePlan),
   }
 }
 

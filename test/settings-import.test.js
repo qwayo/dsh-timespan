@@ -325,6 +325,7 @@ test('导入：默认不恢复设置；restoreSettings:true 才合并且未知�
     approximateNoticeDismissed: false,
     timerPresetMinutes: 25,
     timerSound: true,
+    planSound: true,
     floatingEnabled: true,
     floatingShowClock: false,
     analysisProvider: '',

@@ -334,10 +334,16 @@ test('客户端设置编辑：预设倒计时需主进程确认，其他设置�
   harness.requests[2].succeed({ timerPresetMinutes: 40, timerSound: true })
   assert.equal(await retrying, true)
   const sound = harness.render().patch('timerSound', false)
-  assert.equal(Object.hasOwn(harness.requests[3].payload, 'timerPresetMinutes'), false, '另一处设置的旧草稿不回写预设')
-  harness.requests[3].succeed({ timerPresetMinutes: 50, timerSound: false })
+  assert.deepEqual({ ...harness.requests[3].payload }, { timerSound: false }, '倒计时提示音独立保存')
+  harness.requests[3].succeed({ timerPresetMinutes: 50, timerSound: false, planSound: true })
   assert.equal(await sound, true)
   assert.equal(harness.render().draft.timerPresetMinutes, 50)
+  const plan = harness.render().patch('planSound', false)
+  assert.deepEqual({ ...harness.requests[4].payload }, { planSound: false }, '计划提示音独立保存')
+  harness.requests[4].succeed({ timerPresetMinutes: 50, timerSound: true, planSound: false })
+  assert.equal(await plan, true)
+  assert.equal(harness.render().draft.planSound, false)
+  assert.equal(harness.render().draft.timerSound, true, '应用主进程返回的其他窗口更新')
 })
 
 test('客户端设置编辑：默认倒计时合并连续输入并自动保存最后一个有效值', async (t) => {
@@ -388,7 +394,7 @@ test('客户端设置编辑：默认倒计时合并连续输入并自动保存�
   assert.deepEqual(patches, [['timerPresetMinutes', 45], ['timerPresetMinutes', 60]])
 })
 
-test('客户端设置编辑：自动保存期间互斥，返回值权威且自发刷新保留反馈', async (t) => {
+test('客户端设置编辑：自动保存期间互斥，成功后静默并采纳主进程确认的值', async (t) => {
   const harness = await createSettingsEditorHarness(t)
   const editor = await harness.ready()
   const saving = editor.patch('durationFormat', 'sec')
@@ -403,14 +409,13 @@ test('客户端设置编辑：自动保存期间互斥，返回值权威且自�
   const saved = harness.render()
   assert.equal(saved.draft.durationFormat, 'hms')
   assert.equal(saved.phase, 'saved')
-  assert.equal(saved.messageKey, 'savedBadge')
+  assert.equal(saved.messageKey, '')
   assert.equal(harness.requests.length, 2, '自己的变更广播不再重复取设置或闪回加载态')
   assert.equal(harness.changes(), 1)
   assert.deepEqual(harness.previews, ['sec', null])
-  assert.equal(harness.timers.size, 1)
+  assert.equal(harness.timers.size, 0, '普通保存成功不启动反馈计时器')
 
   const nextSave = saved.patch('language', 'zh')
-  assert.equal(harness.timers.size, 0, '下一次保存前清理上一条反馈的计时器')
   harness.requests[2].fail()
   await nextSave
   assert.equal(harness.render().messageKey, 'settingsSaveError')
@@ -424,19 +429,20 @@ test('客户端设置编辑：切换 Provider 与清除原模型原子保存，�
   assert.equal(harness.requests[1].method, 'setSettings')
   assert.equal(harness.requests[1].payload.analysisProvider, 'new-provider')
   assert.equal(harness.requests[1].payload.analysisModel, '')
-  assert.equal(harness.requests[1].payload.timerSound, false)
+  assert.equal(Object.hasOwn(harness.requests[1].payload, 'timerSound'), false)
+  assert.equal(Object.hasOwn(harness.requests[1].payload, 'planSound'), false)
   assert.equal(await editor.patch('analysisModel', 'old-model'), false)
   harness.requests[1].fail()
   assert.equal(await saving, false)
   assert.equal(harness.render().draft.analysisProvider, 'new-provider')
   const retry = harness.render().retrySave()
   assert.deepEqual(harness.requests[2].payload, harness.requests[1].payload)
-  harness.requests[2].succeed(harness.requests[2].payload)
+  harness.requests[2].succeed({ ...harness.requests[2].payload, timerSound: false })
   assert.equal(await retry, true)
   const selectingModel = harness.render().patch('analysisModel', 'new-model')
   assert.equal(harness.requests[3].payload.analysisProvider, 'new-provider')
   assert.equal(harness.requests[3].payload.analysisModel, 'new-model')
-  harness.requests[3].succeed(harness.requests[3].payload)
+  harness.requests[3].succeed({ ...harness.requests[3].payload, timerSound: false })
   assert.equal(await selectingModel, true)
   assert.equal(harness.render().draft.timerSound, false)
 })
@@ -473,7 +479,7 @@ test('客户端设置编辑：迟到的读取不能覆盖新保存的草稿、�
   const result = harness.render()
   assert.equal(result.draft.durationFormat, 'padded')
   assert.equal(result.phase, 'saved')
-  assert.equal(result.messageKey, 'savedBadge')
+  assert.equal(result.messageKey, '')
   assert.equal(harness.currentLanguage(), 'en')
 })
 
@@ -486,8 +492,8 @@ test('客户端设置编辑：保存期间的外部变更延后读取，导入�
   harness.requests[1].succeed(harness.requests[1].payload)
   await saving
   assert.equal(harness.requests[2].method, 'getSettings')
-  assert.equal(harness.render().messageKey, 'savedBadge')
-  assert.equal(harness.render().busy, true, '补读期间保留提示，但不能继续编辑旧草稿')
+  assert.equal(harness.render().messageKey, '')
+  assert.equal(harness.render().busy, true, '补读期间锁定草稿')
   assert.equal(await harness.render().patch('showSubagents', false), false)
   assert.equal(harness.requests.length, 3, '补读前不允许把旧的每周起始写回 Host')
   harness.requests[2].succeed({ language: 'zh', durationFormat: 'sec', weekStartsOn: 7 })
@@ -496,7 +502,7 @@ test('客户端设置编辑：保存期间的外部变更延后读取，导入�
   assert.equal(refreshed.draft.weekStartsOn, '7')
   assert.equal(refreshed.draft.durationFormat, 'sec')
   assert.equal(harness.currentLanguage(), 'zh')
-  assert.equal(refreshed.messageKey, 'savedBadge')
+  assert.equal(refreshed.messageKey, '')
   const nextSave = refreshed.patch('showSubagents', false)
   assert.equal(harness.requests[3].payload.weekStartsOn, 7, '后续编辑必须基于刚读回的导入设置')
   harness.requests[3].succeed(harness.requests[3].payload)
@@ -631,14 +637,13 @@ test('客户端设置入口：宿主面板与仪表盘共用保存、重置流�
       pending.shift()()
       tree = await settle()
       assert.equal(languageControl(tree).props.value, 'en')
-      assert.equal(textOf(findAll(tree, (node) => hasClass(node, 'cs-settings-status'))), translate('savedBadge'))
+      assert.equal(textOf(findAll(tree, (node) => hasClass(node, 'cs-settings-status'))), '', '两个入口的日常保存成功后保持静默')
 
       button(tree, 'settingsResetButton').props.onClick()
       tree = render()
       assert.ok(button(tree, 'settingsResetConfirm'))
       await button(tree, 'settingsResetConfirm').props.onClick()
       tree = await settle()
-      assert.equal(languageControl(tree).props.value, 'zh')
       assert.equal(textOf(findAll(tree, (node) => hasClass(node, 'cs-settings-status'))), translate('settingsResetDone'))
       assert.equal(stored.get('dsh-timespan.palette'), 'blue')
       assert.equal(stored.get('dsh-timespan.appearance'), 'system')
@@ -682,6 +687,35 @@ test('客户端设置入口：宿主面板与仪表盘共用保存、重置流�
       }
     })
   }
+})
+
+test('客户端：回顾入口打开设置并定位分析模型', async () => {
+  const calls = []
+  const functions = await loadClientFunctions({
+    sessionStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: (fn) => { fn(); return 1 }, cancelAnimationFrame() {}, setTimeout, clearTimeout,
+  }, { document: { getElementById: (id) => id === 'cs-settings-analysis' ? {
+    scrollIntoView: () => calls.push('scroll'), focus: () => calls.push('focus'),
+  } : null } })
+  const { React, AnalysisPage, createPage, translate, TabNav } = functions
+  const ctx = { get: () => ({ rpc: { async call(_path, _channel, { method }) {
+    return { ok: true, value: method === 'queryStats' ? { period: 'day' } : {} }
+  } } }) }
+  const Entry = createPage(ctx)
+  const render = () => { const tree = React.render(Entry, { t: translate }); React.flushEffects(); return tree }
+  let tree = render()
+  for (let i = 0; i < 3; i++) { await new Promise(setImmediate); tree = render() }
+  findAll(tree, (node) => node.type === TabNav)[0].props.onChange('analysis')
+  tree = render()
+  const review = findAll(tree, (node) => node.type === AnalysisPage)[0]
+  assert.ok(review, '通过导航进入回顾')
+  review.props.onOpenSettings()
+  tree = render()
+  assert.ok(findAll(tree, (node) => node.props?.id === 'cs-settings-analysis').length)
+  assert.deepEqual(calls, ['scroll', 'focus'])
+  assert.ok(findByClass(tree, 'cs-settings-basics-card'), '常用设置仍同时显示')
+  React.unmount()
 })
 
 function walkTree(node, visit) {
@@ -1462,7 +1496,7 @@ test('客户端悬浮窗：收起时钟保持完整可见，只保留稳定的�
   assert.match(chip, /font:\s*600 11px\/1\.3 var\(--timer-mono\)/, '时间用等宽数字')
   assert.match(declarationsFor(css, '.cs-floating-now.is-below'), /top:\s*calc\(100%\s*\+\s*7px\)/, '贴顶时翻到窗口下方')
   assert.match(declarationsFor(css, '.cs-floating-now.is-left'), /left:\s*0/, '贴左时改从左侧对齐')
-  assert.match(css, /\.cs-timer-notice, \.cs-floating-entry, \.cs-floating-now, \.cs-floating-window\.is-expanded \.cs-floating-panel::before \{ animation: none; \}/,
+  assert.match(css, /\.cs-floating-entry, \.cs-floating-now, \.cs-floating-window\.is-expanded \.cs-floating-panel::before \{ animation: none; \}/,
     '减少动效时不再淡入')
 })
 
@@ -1497,6 +1531,25 @@ test('客户端悬浮窗：其他窗口改时钟设置后聚焦重读，迟到�
   React.unmount()
   assert.equal(windowListeners.size, 0)
   assert.equal(documentListeners.size, 0)
+})
+
+test('计划与计时提示共用全局通知区域，离开会话仍保留计划', async (t) => {
+  const { React, TimerOverlay, CommandNotice } = await loadClientFunctions()
+  t.after(() => React.unmount())
+  let notice = null
+  const client = { snapshot: () => ({ notice }), subscribe: () => () => {} }
+  const plan = React.createElement('aside', { className: 'test-plan' })
+  const render = (conversation = null) => {
+    const tree = React.render(TimerOverlay, { client, conversation, plan })
+    return findByClass(tree, 'cs-timespan-notices')
+  }
+  assert.ok(findByClass(render(), 'test-plan'))
+  React.unmount()
+  notice = { blocked: false }
+  const stack = render({ id: 'session' })
+  assert.equal(stack.children[0].type, CommandNotice)
+  assert.ok(findByClass(stack.children[1], 'cs-notice-surface'))
+  assert.equal(stack.children[2], plan, '其它提示出现时计划入口仍贴在底部')
 })
 
 test('客户端悬浮窗：关闭偏好无首帧闪现，退出失败可重试，迟到读取不能重新打开', async (t) => {
@@ -1879,7 +1932,7 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
   ]
   const events = []
   const chart = renderTrendChart(trend, 'day', t, false, null, {
-    onHover: (tip, event) => events.push({ tip, event }),
+    onHover: (tip, event, anchor) => events.push({ tip, event, anchor }),
     onLeave: () => events.push({ leave: true }),
   })
   const groups = allOf(chart, byClass('cs-bar-group'))
@@ -1922,7 +1975,14 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
   assert.doesNotMatch(hotGroups[0].props.className, /is-hot/)
   assert.match(hotGroups[1].props.className, /is-hot/, '悬停分组整体放大')
 
-  groups[0].props.onFocus(fakeEvent())
+  const pair = { name: 'pair' }
+  const short = { name: 'short' }
+  const tall = { name: 'tall' }
+  const hit = { name: 'hit' }
+  const group = { querySelector: (selector) => selector === '.cs-bar-pair' ? pair : hit }
+  groups[0].props.onFocus({ currentTarget: group })
+  assert.equal(events[0].anchor, pair, '键盘聚焦时用可见柱对定位')
+  assert.equal(events[0].tip.anchorEdge, 'top')
   assert.equal(events[0].tip.title, '00:00')
   assert.equal(events[0].tip.rows[0].label, '活跃')
   assert.equal(events[0].tip.rows[0].value, '1:00:00')
@@ -1931,6 +1991,16 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
 
   groups[0].props.onKeyDown({ key: 'Enter', currentTarget: { getBoundingClientRect: () => ({}) }, preventDefault() {} })
   assert.equal(events.length, 2, 'Enter 同样触发浮层')
+  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: () => tall } })
+  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: () => short } })
+  assert.equal(events[2].anchor, tall)
+  assert.equal(events[3].anchor, short, '同一时段中矮柱独立定位')
+  const empty = renderTrendChart([{ ...trend[0], activeMs: 0, taskMs: 0 }], 'day', t, false, null, {
+    onHover: (tip, event, anchor) => events.push({ tip, event, anchor }),
+  })
+  findByClass(empty, 'cs-bar-group').props.onFocus({ currentTarget: group })
+  assert.equal(events[4].anchor, hit)
+  assert.equal(events[4].tip.anchorEdge, 'bottom', '零值按基线定位')
 
   const focused = []
   const fakeGroups = [{ focus() { focused.push(0) } }, { focus() { focused.push(1) } }]
@@ -2034,6 +2104,32 @@ test('客户端：统一浮层按视口夹取位置并渲染标题与数值', as
   const rendered = renderHoverTip(tip, { left: 40, top: 50 })
   assert.equal(rendered.props.role, 'tooltip')
   assert.match(textOf(rendered), /09:00 活跃 1:00:00 任务 0:30:00/)
+})
+
+test('客户端：柱图浮层使用当前柱顶，滚动后重新计算位置', async () => {
+  const listeners = new Map()
+  const { HoverTip, React } = await loadClientFunctions({
+    innerWidth: 820, innerHeight: 620,
+    addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: (name) => listeners.delete(name),
+  })
+  let rect = { left: 300, right: 320, top: 437, bottom: 487, width: 20, height: 50 }
+  const anchor = { getBoundingClientRect: () => rect }
+  const tip = { title: '矮柱', anchor, anchorEdge: 'top' }
+  React.render(HoverTip, { tip }).props.ref.current = { offsetWidth: 180, offsetHeight: 60 }
+  React.flushEffects()
+  let tree = React.render(HoverTip, { tip })
+  assert.equal(tree.props.style.left, '220px')
+  assert.equal(tree.props.style.top, '367px')
+
+  rect = { ...rect, top: 29, bottom: 79 }
+  listeners.get('scroll')()
+  tree = React.render(HoverTip, { tip })
+  assert.equal(tree.props['data-placement'], 'bottom', '上方空间不足时仍紧贴柱顶')
+  assert.equal(tree.props.style.top, '39px')
+
+  React.unmount()
+  assert.equal(listeners.size, 0)
 })
 
 test('客户端：混合历史与新任务时保留已知构成并单列未拆分', async () => {
@@ -2336,71 +2432,62 @@ test('客户端：品牌标识使用镜像括号、分段斜线及随配色切�
   }
 })
 
-test('客户端：顶栏品牌标识四块可拖离，点按后重组', async () => {
-  const { BrandMark, DshTimespanIcon, React } = await loadClientFunctions()
+test('客户端：顶栏品牌标识仅四个原有部件联动，按钮不捕获拖动', async () => {
+  let reducedMotion = false
+  const { BrandMark, DshTimespanIcon, React } = await loadClientFunctions({ matchMedia: () => ({ matches: reducedMotion }) })
   const props = { size: 36, label: 'TimeSpan 标识' }
-  const iconOf = (node) => DshTimespanIcon(findAll(node, (item) => item.type === DshTimespanIcon)[0].props)
-  React.render(BrandMark, props)
   const tree = React.render(BrandMark, props)
   const button = findByClass(tree, 'cs-mark')
   assert.equal(button.type, 'button', '标识本身是可交互按钮')
   assert.equal(button.props['aria-label'], 'TimeSpan 标识')
   assert.equal(button.props.title, 'TimeSpan 标识')
-  const icon = iconOf(tree)
-  const parts = findAll(icon, (node) => node.type === 'g' && node.props['data-logo-part'])
-  assert.deepEqual(parts.map((part) => part.props['data-logo-part']), ['left', 'right', 'slash', 'spark'],
-    '标识拆成左括号、右括号与两段斜线')
-  assert.equal(findAll(icon, (node) => node.type === 'path').length, 4, '四块仍由四条路径构成')
+  assert.equal(button.props.draggable, false)
+  assert.equal(button.props.onPointerDown, undefined)
+  assert.equal(button.props.onPointerMove, undefined)
+  const icon = DshTimespanIcon(findAll(tree, (node) => node.type === DshTimespanIcon)[0].props)
+  assert.equal(findAll(icon, (node) => node.type === 'path').length, 4, '保留品牌标识路径')
   assert.equal(icon.props['aria-hidden'], true, '图标本身对读屏隐藏')
+  assert.equal(button.children.length, 1, '按钮内只有品牌标识')
+  for (const part of ['start', 'end', 'slash', 'spark']) assert.ok(findByClass(icon, 'cs-logo-' + part))
 
-  button.props.onClick()
-  let next = React.render(BrandMark, props)
-  assert.match(findByClass(next, 'cs-mark').props.className, /is-bursting/, '点按后进入重组动画')
-  findByClass(next, 'cs-mark').props.onAnimationEnd({ animationName: 'cs-logo-burst-left' })
-  next = React.render(BrandMark, props)
-  assert.doesNotMatch(findByClass(next, 'cs-mark').props.className, /is-bursting/, '动画结束回到静止')
-
-  const capture = { set: false, released: false }
-  const currentTarget = {
-    setPointerCapture() { capture.set = true },
-    hasPointerCapture: () => capture.set,
-    releasePointerCapture() { capture.released = true },
+  let playing = false
+  const animations = []
+  const mark = {
+    getAnimations: () => playing ? animations.map(({ options }) => ({ id: options.id })) : [{ id: '' }],
+    animate(frames, options) { animations.push({ frames, options }); playing = true },
   }
-  const base = { button: 0, pointerId: 3, clientX: 10, clientY: 10, currentTarget, preventDefault() {} }
-  button.props.onPointerDown({ ...base, target: { closest: () => ({ getAttribute: () => 'spark' }) } })
-  assert.equal(capture.set, true, '按住部件时捕获指针')
-  button.props.onPointerMove({ ...base, clientX: 30, clientY: 10 })
-  next = React.render(BrandMark, props)
-  const dragged = findAll(iconOf(next), (node) => node.type === 'g' && node.props['data-logo-part'] === 'spark')[0]
-  assert.match(dragged.props.style.transform, /^translate\(6px, 0px\)$/, '拖离距离收在 6 个用户单位内')
-  assert.match(findByClass(next, 'cs-mark').props.className, /is-logo-dragging/)
-  findByClass(next, 'cs-mark').props.onPointerUp(base)
-  assert.equal(capture.released, true, '松手释放指针捕获')
-  next = React.render(BrandMark, props)
-  assert.equal(findAll(iconOf(next), (node) => node.type === 'g' && node.props['data-logo-part'] === 'spark')[0].props.style, undefined,
-    '松手后部件回到原位')
-  assert.doesNotMatch(findByClass(next, 'cs-mark').props.className, /is-logo-dragging/)
-
-  findByClass(next, 'cs-mark').props.onClick()
-  next = React.render(BrandMark, props)
-  assert.doesNotMatch(findByClass(next, 'cs-mark').props.className, /is-bursting/, '拖动后的 click 不会误触重组')
-  findByClass(next, 'cs-mark').props.onClick()
-  next = React.render(BrandMark, props)
-  assert.match(findByClass(next, 'cs-mark').props.className, /is-bursting/, '下一次普通点击重新播放')
+  const currentTarget = { querySelector: (selector) => selector === '.dsh-timespan-nav-icon' ? mark : null }
+  const click = { currentTarget, detail: 1 }
+  button.props.onClick(click)
+  button.props.onClick(click)
+  assert.equal(animations.length, 1, '悬停过渡不会挡住点击，连续点击时当前动效自然结束')
+  const { frames } = animations[0]
+  assert.equal(frames[0]['--cs-logo-sweep'], '0deg')
+  assert.ok(parseFloat(frames[1]['--cs-logo-sweep']) > 0, '先拨动斜线')
+  assert.equal(frames[1]['--cs-logo-bracket-shift'], '0', '括号稍后跟上')
+  assert.ok(parseFloat(frames[2]['--cs-logo-bracket-shift']) > 0)
+  assert.equal(frames.at(-1)['--cs-logo-sweep'], '0deg')
+  assert.equal(frames.at(-1)['--cs-logo-bracket-shift'], '0')
+  playing = false
+  button.props.onClick({ currentTarget, detail: 0 })
+  assert.equal(animations.length, 2, '键盘触发与指针共用按钮动效')
+  playing = false
+  reducedMotion = true
+  button.props.onClick(click)
+  assert.equal(animations.length, 2, '减少动效时跳过部件位移')
 })
 
-test('客户端：品牌标识为部件分离与重组提供独立动效', async () => {
+test('客户端：品牌标识悬停时整枚轻抬，点按合拢回弹', async () => {
   const css = await loadClientCss()
   const mark = declarationsFor(css, '.cs-mark')
   assert.match(mark, /width:\s*42px/, '标识保留 42px 命中区')
-  assert.match(mark, /cursor:\s*grab/, '标识可拖动')
-  assert.match(declarationsFor(css, '.cs-logo-part'), /transform-box:\s*fill-box/, '每块围绕自身中心变换')
-  for (const part of ['left', 'right', 'slash', 'spark']) {
-    assert.match(css, new RegExp(`\\.cs-mark:hover \\.cs-logo-part-${part} \\{ transform: translate`), `${part} 悬停时轻轻分开`)
-    assert.match(css, new RegExp(`\\.cs-mark\\.is-bursting \\.cs-logo-part-${part} \\{ animation: cs-logo-burst-${part}`), `${part} 有点按重组动画`)
-    assert.match(css, new RegExp(`@keyframes cs-logo-burst-${part}`), `${part} 有独立关键帧`)
-  }
-  assert.match(css, /\.cs-mark\.is-bursting \.cs-logo-part \{ animation: none; \}/, '减少动效时不再播放重组')
+  assert.match(mark, /cursor:\s*pointer/)
+  assert.match(declarationsFor(css, '.cs-mark:hover .cs-logo-start'), /transform:\s*translateX\(-/)
+  assert.match(declarationsFor(css, '.cs-mark:hover .cs-logo-end'), /transform:\s*translateX\([1-9]/)
+  assert.match(declarationsFor(css, '.cs-mark:hover :is(.cs-logo-slash, .cs-logo-spark)'), /transform:\s*rotate\(-/)
+  const hand = declarationsFor(css, '.cs-mark :is(.cs-logo-slash, .cs-logo-spark)')
+  assert.match(hand, /transform-box:\s*view-box;\s*transform-origin:\s*center/)
+  assert.match(hand, /rotate:\s*var\(--cs-logo-sweep\)/)
 })
 
 test('客户端：配色归一化为 blue/stone/cyan，旧赤陶迁移青色、其余旧值回落默认蓝', async () => {
@@ -2468,13 +2555,12 @@ test('客户端：概览整页滚轮滚动，子模块不出现内部竖滚', as
   assert.match(declarationsFor(css, '.cs-trend-layout .cs-trend-card .cs-plot svg'), /flex:\s*1 1 auto/, '今日 24 小时图表吃满卡片剩余高度，柱图整体下沉')
   assert.match(declarationsFor(css, '.cs-table-body'), /overflow:\s*visible/, '明细表不设内部竖滚，交给整页')
   assert.doesNotMatch(css, /\.cs-table-body\s*\{[^}]*flex:\s*1 1 auto/, '明细表不再被 flex 拉进固定高度')
-  assert.match(declarationsFor(css, '.cs-settings-card'), /align-self:\s*stretch/, '设置卡片撑满行高')
+  assert.match(declarationsFor(css, '.cs-settings-card'), /align-self:\s*start/, '设置卡按内容收高')
   assert.ok(
-    settingsCss.includes('.cs-settings-list.is-split {') &&
-      settingsCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'),
+    /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/.test(declarationsFor(settingsCss, '.cs-settings-sections')),
     '统计与显示在宽卡内用双列填满右半区')
-  assert.match(declarationsFor(settingsCss, '.cs-settings-board .cs-settings-grid'), /align-items:\s*stretch/, '设置板同一排卡片等高，底边齐平')
-  assert.doesNotMatch(declarationsFor(css, '.cs-settings-grid'), /overflow-y:\s*auto/, '设置页不设内部竖滚')
+  assert.match(declarationsFor(settingsCss, '.cs-settings-columns > .cs-settings-card'), /align-self:\s*stretch/, '同行设置卡的上下边缘对齐')
+  assert.doesNotMatch(declarationsFor(settingsCss, '.cs-settings-columns'), /overflow-y:\s*auto/, '设置页不设内部竖滚')
   assert.doesNotMatch(css, /\.cs-recent\s*\{[^}]*min-height:\s*0/, '最近会话不被压到比内容矮')
 })
 
@@ -2585,7 +2671,8 @@ test('客户端：主指标口径收进标题图标，页脚不再常驻感叹�
 })
 
 test('客户端：主卡口径浮层抬到相邻卡片之上', async () => {
-  const css = await loadClientCss()
+  const { dshTimespanCss } = await loadClientFunctions()
+  const css = dshTimespanCss()
   const hero = declarationsFor(css, '.cs-overview-metrics')
   assert.match(hero, /position:\s*relative/, '主卡保持定位，作为独立层叠的基准')
   assert.match(hero, /z-index:\s*3/, '主卡高于后续趋势、热力图卡片与缩放按钮，口径浮层不再被遮挡')
@@ -2729,7 +2816,11 @@ test('客户端：排行与子代理说明收进统一浮层，会话行不再�
   const t = (key) => labels[key] ?? key
   const shown = []
   const hoverTip = { tip: null, show: (content) => shown.push(content), hide: () => {} }
-  const event = { currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }) } }
+  const filledBar = { getBoundingClientRect: () => ({ left: 2, top: 3, right: 8, bottom: 7, width: 6, height: 4 }) }
+  const event = { currentTarget: {
+    querySelector: (selector) => selector === '.cs-ranking-bar i' ? filledBar : null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }),
+  } }
   const ranking = renderWorkspaceRanking({ workspaces: [
     { key: 'w1', workspaceTitle: '工作区甲', taskMs: 3_600_000, share: 0.6 },
   ] }, t, 'hms', hoverTip)
@@ -2740,6 +2831,7 @@ test('客户端：排行与子代理说明收进统一浮层，会话行不再�
   rankRow.props.onMouseEnter(event)
   assert.equal(shown.at(-1)?.title, '工作区甲', '浮层标题为工作区名')
   assert.equal(shown.at(-1)?.rows.length, 2, '浮层带任务时长与占比两行')
+  assert.equal(shown.at(-1)?.anchorEdge, 'end', '从已填充的横条末端定位')
 
   const session = renderSessionRow({
     sessionId: 's1', sessionTitle: '会话甲', taskRunning: false, approximate: true,
@@ -3235,6 +3327,7 @@ test('客户端：侧栏状态、状态点与时长进入设置草稿、保存�
     analysisModel: '',
     timerPresetMinutes: 40,
     timerSound: true,
+    planSound: true,
     floatingEnabled: true,
     floatingShowClock: false,
   }), '保存时提交侧栏状态、状态点、侧栏时长、界面语言与数字格式')
@@ -3531,7 +3624,7 @@ test('客户端：时长只把数字段标成强调色，单位与符号保持�
   ]), '小数格式的小数点与单位留在正文色')
 })
 
-test('客户端：设置草稿包含数字格式，六档紧凑选项条与预览可用，预览事件广播并支持退订', async () => {
+test('客户端：设置草稿包含数字格式，六档紧凑选项与预览订阅可用', async () => {
   const {
     settingsDraft,
     renderDurationFormatSection,
@@ -3553,13 +3646,12 @@ test('客户端：设置草稿包含数字格式，六档紧凑选项条与预�
 
   const labels = {
     settingsSectionFormat: '数字格式',
-    settingsFormatHint: '选择后整页立即预览；点「保存设置」才写入 Host。',
+    settingsFormatHint: '换格式会更新侧栏效果并自动保存',
     formatHintHms: '时:分:秒',
     formatHintShort: '紧凑单位',
     formatHintZh: '中文单位',
     formatHintSec: '纯秒',
     formatHintPadded: '补零时钟', formatHintDecimal: '小数小时',
-    formatPreviewLabel: '预览 · 2:48:16 显示为',
   }
   const t = (key) => labels[key] ?? key
   const picked = []
@@ -3571,8 +3663,7 @@ test('客户端：设置草稿包含数字格式，六档紧凑选项条与预�
   assert.match(textOf(checked[0]), /2 小时 48 分/, '中文单位卡片给出真实样例')
   assert.equal(allOf(section, byClass('cs-format-divider')).length, 6, '每张格式卡在数字与中文说明之间都有竖线分隔')
   assert.equal(allOf(checked[0], byClass('cs-format-divider')).length, 1, '选中卡片同样保留竖线')
-  assert.match(textOf(allOf(section, byClass('cs-format-preview'))[0]), /预览 · 2:48:16 显示为\s*2 小时 48 分/, '预览行跟随当前草稿')
-  assert.equal(allOf(section, byClass('cs-format-preview-value'))[0].props['data-format'], 'zh', '预览时间标记当前格式，切换时重新播放换字动画')
+  assert.equal(findByClass(section, 'dsh-timespan-nav-entry'), undefined, '格式区只渲染固定示例')
   optionButtons[0].props.onClick()
   assert.deepEqual(picked, ['hms'], '点击卡片把对应格式交给选择回调')
 
@@ -3639,17 +3730,12 @@ test('客户端：初始化设置按钮先进入二次确认，再回调恢复',
   assert.deepEqual(calls, ['request', 'cancel', 'reset'], '取消与确认分别回调，确认才真正恢复')
 })
 
-test('客户端：初始化设置与外观卡同高，按钮图标保持紧凑', async () => {
+test('客户端：初始化设置自然收高，按钮图标保持紧凑', async () => {
   const css = await loadSettingsCss()
   assert.match(
-    declarationsFor(css, '.cs-settings-board .cs-settings-reset-card'),
-    /align-self:\s*stretch/,
-    '初始化设置撑满行高，与左侧外观卡底边齐平',
-  )
-  assert.match(
-    declarationsFor(css, '.cs-settings-board .cs-settings-reset-card > :last-child'),
-    /margin-top:\s*auto/,
-    '按钮组沉到卡片底部，空白留在内容之间',
+    declarationsFor(css, '.cs-settings-reset-actions'),
+    /margin-top:\s*8px/,
+    '初始化按钮贴近说明',
   )
   assert.doesNotMatch(css, /\.cs-reset-chip \{/, '不再插入额外的恢复范围标签')
   assert.match(declarationsFor(css, '.cs-btn.is-icon'), /display:\s*inline-flex/, '带图标的按钮横向排布')
@@ -3658,15 +3744,20 @@ test('客户端：初始化设置与外观卡同高，按钮图标保持紧凑',
   assert.match(declarationsFor(css, '.cs-reset-icon'), /flex:\s*none/, '图标不参与拉伸，始终保持 15×15')
 })
 
-test('客户端：设置页预览时间换字使用纯透明度淡入', async () => {
-  const css = await loadSettingsCss()
-  assert.match(declarationsFor(css, '.cs-format-preview-value'), /animation:\s*cs-format-time-swap 160ms ease-out/, '预览时间仍会在格式切换时播放短促淡入')
-  const start = css.indexOf('@keyframes cs-format-time-swap')
-  assert.ok(start >= 0, '设置预览换字关键帧存在')
-  const frames = css.slice(start, css.indexOf('@media', start))
-  assert.doesNotMatch(frames, /translate|scale\(|blur\(/, '不再使用位移、回弹缩放或模糊')
-  assert.match(frames, /from\s*\{\s*opacity:\s*0/, '从透明淡入')
-  assert.match(frames, /to\s*\{\s*opacity:\s*1/, '以完全不透明收尾')
+test('客户端：宿主设置在侧栏选项下提供一处实时预览，说明按模块显现', async () => {
+  const { createSettingsSection, React, translate } = await loadClientFunctions()
+  const tree = React.render(createSettingsSection({}), { t: translate })
+  const previews = allOf(tree, byClass('cs-sidebar-preview'))
+  assert.equal(previews.length, 1)
+  const [preview] = previews
+  assert.ok(findByClass(findByClass(tree, 'cs-settings-list'), 'cs-sidebar-preview'))
+  assert.ok(findByClass(preview, 'dsh-timespan-nav-ring'))
+  assert.equal(findByClass(preview, 'dsh-timespan-nav-entry').props.tabIndex, undefined, '只读预览不占 Tab 顺序')
+  const css = textOf(findAll(tree, (node) => node.type === 'style')[0])
+  assert.match(declarationsFor(css, '.dsh-timespan-nav-time'), /animation:\s*dsh-timespan-time-swap 160ms ease-out/)
+  assert.match(declarationsFor(css, '.cs-info-tip'), /position:\s*fixed/)
+  assert.match(css, /@media \(hover: hover\)\s*\{\s*\.cs-settings \.cs-settings-help \{ opacity: 0; pointer-events: none;/)
+  assert.match(css, /\.cs-settings-help:focus-visible \{ opacity: 1; pointer-events: auto;/)
 })
 
 test('客户端：图表、排行与明细的渲染调用点使用传入格式', async () => {
@@ -3734,19 +3825,19 @@ test('客户端：tab 键盘索引支持左右循环与 Home/End', async () => {
   assert.equal(typeof nextTabIndex, 'function')
   assert.equal(nextTabIndex(0, 'ArrowRight'), 1)
   assert.equal(nextTabIndex(1, 'ArrowRight'), 2)
-  assert.equal(nextTabIndex(4, 'ArrowRight'), 0, '右方向键从最后一项循环到第一项')
-  assert.equal(nextTabIndex(0, 'ArrowLeft'), 4, '左方向键从第一项循环到最后一项')
+  assert.equal(nextTabIndex(5, 'ArrowRight'), 0, '右方向键从最后一项循环到第一项')
+  assert.equal(nextTabIndex(0, 'ArrowLeft'), 5, '左方向键从第一项循环到最后一项')
   assert.equal(nextTabIndex(2, 'ArrowLeft'), 1)
   assert.equal(nextTabIndex(2, 'Home'), 0)
-  assert.equal(nextTabIndex(1, 'End'), 4)
+  assert.equal(nextTabIndex(1, 'End'), 5)
   assert.equal(nextTabIndex(2, 'Enter'), 2, '其它按键保持当前项')
 })
 
-test('客户端：分段导航渲染五个 tab、移动滑块与 roving tabindex', async () => {
+test('客户端：分段导航包含计划、移动滑块与 roving tabindex', async () => {
   const { TabNav, React } = await loadClientFunctions()
   assert.equal(typeof TabNav, 'function')
   const labels = {
-    tabOverview: '概览', tabTrend: '趋势', tabDetails: '会话', tabSettings: '设置', tabAnalysis: '回顾',
+    tabOverview: '概览', tabTrend: '趋势', tabDetails: '会话', tabSettings: '设置', tabAnalysis: '回顾', tabPlan: '计划',
     tabsLabel: 'dsh-timespan 页面',
   }
   const t = (key) => labels[key] ?? key
@@ -3757,10 +3848,10 @@ test('客户端：分段导航渲染五个 tab、移动滑块与 roving tabindex
   assert.ok(nav, '导航以 tablist 呈现')
   assert.equal(nav.props['aria-label'], 'dsh-timespan 页面')
   const tabs = findAll(tree, (node) => node.props?.role === 'tab')
-  assert.equal(tabs.length, 5, '五个同级 tab')
-  assert.deepEqual(tabs.map((tab) => textOf(tab).trim()), ['概览', '趋势', '会话', '回顾', '设置'])
-  assert.deepEqual(tabs.map((tab) => tab.props['aria-selected']), [false, true, false, false, false])
-  assert.deepEqual(tabs.map((tab) => tab.props.tabIndex), [-1, 0, -1, -1, -1], '激活项 0，其余 -1')
+  assert.equal(tabs.length, 6)
+  assert.deepEqual(tabs.map((tab) => textOf(tab).trim()), ['概览', '趋势', '会话', '回顾', '计划', '设置'])
+  assert.deepEqual(tabs.map((tab) => tab.props['aria-selected']), [false, true, false, false, false, false])
+  assert.deepEqual(tabs.map((tab) => tab.props.tabIndex), [-1, 0, -1, -1, -1, -1], '激活项 0，其余 -1')
   const thumb = findAll(tree, byClass('cs-tab-thumb'))[0]
   assert.ok(thumb, '存在移动滑块')
   assert.match(thumb.props.style.transform, /^translateX\(-?\d+(?:\.\d+)?px\)$/)
@@ -3785,6 +3876,147 @@ test('客户端：视图退出短于进入，减少动效直接到位', async ()
   const css = await loadClientCss()
   assert.doesNotMatch(declarationsFor(css, '.cs-view'), /transform:/, '保持固定浮层的视口坐标')
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cs-view/)
+})
+
+test('计划报告切换期间保留已显示的日期和内容，忽略较早选择的晚到响应', async () => {
+  const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
+  const React = createTestReact()
+  const requests = []
+  const call = (method, target) => new Promise((resolve, reject) => requests.push({ method, target, resolve, reject }))
+  let PlanReport
+  const window = { __ModuleLoader__: { load(registration) {
+    ;({ PlanReport } = registration.factory(() => React).createPlanUi({ call, SelectionGroup: 'selection' }))
+  } } }
+  vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanReport }'), { window })
+  const render = () => {
+    const tree = React.render(PlanReport, {
+      state: { today: { date: '2026-12-01', now: 1 } }, t: (key) => key, locale: 'en-US',
+    })
+    React.flushEffects()
+    return tree
+  }
+  const range = (tree) => textOf(findByClass(tree, 'cs-plan-range-date'))
+  const selection = (tree) => findAll(tree, (node) => node.props['aria-pressed'] === true).map(textOf)
+  const pending = (tree) => findByClass(tree, 'cs-plan-report-controls').props['data-pending']
+  const choose = (tree, period) => findAll(tree, (node) => node.type === 'button' && textOf(node) === period)[0].props.onClick()
+  const report = (period, fromDate, toDate) => ({ period, offset: 0, fromDate, toDate, items: [], days: [] })
+  const week = report('week', '2026-11-30', '2026-12-06')
+  const month = report('month', '2026-12-01', '2026-12-31')
+  render()
+  assert.equal(requests[0].method, 'getPlanReport')
+  requests[0].resolve(week)
+  await new Promise(setImmediate)
+  assert.equal(requests[1].target.period, 'month', '本周就绪后预取本月')
+  const baseline = render()
+  const weekRange = range(baseline)
+  choose(baseline, 'month')
+  const switching = render()
+  assert.equal(range(switching), weekRange)
+  assert.deepEqual(selection(switching), ['week'])
+  assert.equal(pending(switching), true)
+  assert.ok(findByClass(switching, 'cs-plan-report-body'))
+  assert.ok(!findAll(switching, (node) => node.props.loading === true).length, '切换不插入读取提示')
+
+  choose(switching, 'week')
+  render()
+  requests[1].resolve(month)
+  requests[2].resolve(month)
+  await new Promise(setImmediate)
+  const returned = render()
+  assert.equal(range(returned), weekRange, '月报晚到不会覆盖重新选中的周报')
+  assert.equal(pending(returned), false)
+  choose(returned, 'month')
+  render()
+  requests[4].resolve(month)
+  await new Promise(setImmediate)
+  const selected = render()
+  assert.deepEqual(selection(selected), ['month'])
+  assert.match(range(selected), /Dec 31/)
+  assert.equal(pending(selected), false)
+  choose(selected, 'week')
+  assert.equal(range(render()), weekRange, '已读过的本周立即可用')
+  React.unmount()
+})
+
+test('计划提醒只在界面可见时认领，刷新保留计数，手动隐藏和跨午夜会清除浮窗', async () => {
+  const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
+  const windowEvents = new EventTarget()
+  const document = new EventTarget()
+  const storage = new Map()
+  windowEvents.sessionStorage = {
+    setItem: (key, value) => storage.set(key, value),
+    getItem: (key) => storage.get(key) ?? null,
+    removeItem: (key) => storage.delete(key),
+  }
+  let createPlanClient
+  windowEvents.__ModuleLoader__ = {
+    load(registration) {
+      assert.equal(registration.chunk, 'client.plan.js')
+      createPlanClient = registration.factory(() => createTestReact()).createPlanClient
+    },
+  }
+  const timeouts = new Map()
+  let timeoutId = 0
+  vm.runInNewContext(source.replace('return { createPlanUi }', 'return { createPlanClient }'), {
+    window: windowEvents, document,
+    setTimeout(callback, delay) { timeouts.set(++timeoutId, { callback, delay }); return timeoutId },
+    clearTimeout: (id) => timeouts.delete(id),
+  })
+
+  let visible = false
+  let date = '2026-12-01'
+  let items = [{ scheduleId: 'expired', date, status: 'missed', reminderPending: false }]
+  let claimed = 0
+  let sounds = 0
+  const call = async (method) => {
+    if (method === 'getPlanToday') return { now: 1000, date, items, nextCheckAt: 30_000 }
+    assert.equal(method, 'claimPlanReminders')
+    const due = items.filter((item) => item.reminderPending)
+    claimed += 1
+    items = items.map((item) => ({ ...item, reminderPending: false }))
+    return { items: due, sound: true }
+  }
+  const audio = { async unlock() { return true }, play() { sounds += 1; return true }, close() {} }
+  const options = { call, refreshOnSettings: () => () => {}, audio, visible: () => visible }
+  const client = createPlanClient(options)
+  const unsubscribe = client.subscribe(() => {})
+  await client.refresh()
+  assert.equal(client.snapshot().today, null)
+
+  visible = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  await client.refresh()
+  assert.equal(client.snapshot().floatDate, null, '错过时段的事项只进入今日清单')
+  items.push({ scheduleId: 'due', date, status: 'inProgress', reminderPending: true })
+  await client.refresh()
+  assert.equal(claimed, 1)
+  assert.equal(sounds, 1)
+  assert.equal(client.snapshot().floatDate, date)
+  assert.equal(client.snapshot().notice.active, true)
+  const popup = [...timeouts.values()].find(({ delay }) => delay === 5000)
+  popup.callback()
+  assert.equal(client.snapshot().notice.active, false)
+  unsubscribe()
+
+  const restored = createPlanClient(options)
+  const disposeRestored = restored.subscribe(() => {})
+  await restored.refresh()
+  assert.equal(restored.snapshot().floatDate, date)
+  assert.equal(restored.snapshot().notice, null)
+  assert.equal(claimed, 1)
+  restored.hide()
+  await restored.refresh()
+  assert.equal(restored.snapshot().floatDate, null, '隐藏后等待下一个提醒')
+  items.push({ scheduleId: 'next', date, status: 'inProgress', reminderPending: true })
+  await restored.refresh()
+  assert.equal(restored.snapshot().floatDate, date)
+  assert.equal(sounds, 2)
+  date = '2026-12-02'
+  items = []
+  await restored.refresh()
+  assert.equal(restored.snapshot().floatDate, null)
+  disposeRestored()
+  assert.equal(timeouts.size, 0)
 })
 
 function sampleDashboardData() {
@@ -4153,14 +4385,13 @@ test('客户端：最近会话条数按底部行高动态限制在 3–6 条', a
 
 test('客户端：Dashboard 设置页包含格式、外观、统计、通知、导出与二次确认清空', async () => {
   const { renderSettingsView, normalizeBackfill, settingsDraft, React, Info } = await loadClientFunctions()
-  const settingsCss = await loadSettingsCss()
   assert.equal(typeof renderSettingsView, 'function')
   const labels = {
     settingsPageTitle: '仪表盘设置', settingsPageHint: '设置保存在本机',
     settingsSectionFormat: '数字格式', settingsFormatHint: '选择后立即预览',
     settingsFormatShared: '侧栏、概览、趋势、会话与导出共用这一格式',
     formatHintHms: '时:分:秒', formatHintShort: '紧凑单位', formatHintZh: '中文单位',
-    formatHintSec: '纯秒', formatHintPadded: '补零时钟', formatHintDecimal: '小数小时', formatPreviewLabel: '预览 · 2:48:16 显示为',
+    formatHintSec: '纯秒', formatHintPadded: '补零时钟', formatHintDecimal: '小数小时',
     settingsSectionAppearance: '外观与配色', appearanceLabel: '外观',
     appearanceLight: '浅色', appearanceDark: '深色', appearanceSystem: '跟随系统',
     appearanceToggle: '外观：{mode}，点击切换', paletteLabel: '配色',
@@ -4190,9 +4421,9 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
     dataTitle: '数据管理', dataHint: '备份、导入与清空', exportJson: '导出 JSON', exportCsv: '导出 CSV',
     exporting: '正在导出…', clearData: '清空全部数据', clearStepTitle: '确认清空？',
     clearStepHint: '此操作不可撤销', clearConfirm: '确认清空', clearCancel: '取消', clearing: '正在清空…',
-    settingsSave: '保存设置', settingsSaving: '正在保存…', settingsSaved: '已保存',
+    settingsSaving: '正在保存…',
     settingsLoadError: '无法读取设置', settingsRetry: '重试', settingsSaveError: '保存失败',
-    savedBadge: '已保存', importData: '导入备份', importFileHint: '未选择文件',
+    importData: '导入备份', importFileHint: '未选择文件',
     importFilePicked: '已选择：', importHint: '按 ID 合并统计；当前计时保持不变。',
     importPreviewTitle: '待导入文件', importConfirm: '确认导入',
     approximateShowAgain: '重新显示「近似记录」说明', approximateShowAgainHint: '只在存在近似记录时出现，可在这里恢复。',
@@ -4209,6 +4440,9 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
   const settingsProps = {
     t, draft, phase: 'ready', message: '', noticeState: { status: 'ready', data: backfill },
     appearance: 'system', palette: 'cyan', dataBusy: '', dataMessage: null, clearStep: false,
+    sidebarStats: { onlineMs: 10_800_000, activeMs: 7_200_000 },
+    timerSettings: React.createElement('div', { className: 'timer-settings-fixture' }),
+    analysisSettings: React.createElement('div', { className: 'analysis-settings-fixture' }),
     retrying: false, retryError: null,
     onPatch: () => {}, onSelectFormat: (value) => calls.push(['format', value]),
     onSave: () => calls.push(['save']), onRetryLoad: () => {}, onExport: (value) => calls.push(['export', value]),
@@ -4218,17 +4452,30 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
   }
   const tree = renderSettingsView(settingsProps)
   const text = textOf(tree)
-  assert.doesNotMatch(text, /仪表盘设置|设置保存在本机/, 'Dashboard 设置页不再显示顶部标题与说明两行')
-  assert.equal(allOf(tree, byClass('cs-settings-sections')).length, 1, '统计和侧栏设置独立分组')
-  assert.equal(allOf(tree, byClass('cs-format-sidebar')).length, 1, '数字格式提供真实侧栏组件预览')
-  const formatCard = findByClass(tree, 'cs-format-card')
-  assert.equal(findByClass(formatCard, 'cs-format-shared'), undefined, '数字格式说明不再占底部一行')
-  const formatInfo = findByClass(formatCard, 'cs-row-info')
-  assert.ok(findAll(formatInfo, (node) => node.props?.lines?.some((line) => line.includes('侧栏、概览、趋势、会话与导出共用这一格式'))).length)
+  assert.doesNotMatch(text, /仪表盘设置/, '设置直接从第一组控件开始')
+  const grid = findByClass(tree, 'cs-settings-columns')
+  const cards = allOf(grid, byClass('cs-settings-card'))
+  assert.ok(hasClass(cards[0], 'cs-settings-basics-card') && hasClass(cards[1], 'cs-appearance-card'))
+  assert.ok(findByClass(cards[2], 'timer-settings-fixture') && cards[3].props.id === 'cs-settings-analysis', '悬浮窗和分析模型占用同一行')
+  assert.equal(allOf(tree, byClass('cs-preferences-tab')).length, 0, '不再切换分类')
+  const maintenance = findByClass(tree, 'cs-settings-maintenance')
+  assert.equal(maintenance.type, 'details', '数据维护为原生可展开区域')
+  assert.equal(maintenance.props.open, undefined, '默认收起')
+  assert.equal(allOf(tree, byClass('cs-settings-sections')).length, 1)
+  const entries = allOf(grid, byClass('dsh-timespan-nav-entry'))
+  assert.equal(entries.length, 1, '侧栏与数字格式共用一处预览')
+  const [preview] = entries
+  assert.equal(textOf(findByClass(preview, 'dsh-timespan-nav-time')), '3h 0m')
+  assert.ok(findByClass(preview, 'dsh-timespan-nav-ring') && findByClass(preview, 'dsh-timespan-nav-dot'))
+  const reformatted = renderSettingsView({ ...settingsProps, draft: { ...draft, durationFormat: 'sec' } })
+  const time = findByClass(findByClass(reformatted, 'cs-sidebar-preview'), 'dsh-timespan-nav-time')
+  assert.equal(time.props['data-format'], 'sec')
+  assert.equal(time.props.key, 'nav-time-sec', '格式选择更新同一个侧栏预览')
   for (const cardClass of ['cs-appearance-card', 'cs-notices-card', 'cs-data-card']) {
     const card = findByClass(tree, cardClass)
-    assert.ok(hasClass(card, 'cs-settings-info-region'))
-    assert.ok(findByClass(card, 'cs-settings-heading-with-info'))
+    const help = findAll(card, (node) => node.type === Info)[0]
+    assert.equal(help.props.buttonClassName, 'cs-settings-help', '说明由独立图标承载')
+    assert.ok(help.props.lines.length > 0)
   }
   for (const expected of ['统计与显示', '数字格式', '外观与配色', '初始化设置', '活跃判定阈值', '每周起始', '显示子代理明细', '侧栏显示状态', '侧栏状态点', '状态点位置', '侧栏显示时长', '通知记录', '导出 JSON', '导出 CSV', '导入备份', '重新显示「近似记录」说明', '清空全部数据']) {
     assert.match(text, new RegExp(expected), `设置页包含「${expected}」`)
@@ -4236,11 +4483,9 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
   assert.match(text, /未选择文件/, '未选择文件时常显导入状态')
   const dataCard = findByClass(tree, 'cs-data-card')
   const fileRow = findByClass(dataCard, 'cs-data-file')
-  assert.equal(findAll(fileRow, (node) => node.type === Info).length, 1, '导入说明收进图标浮层')
-  assert.doesNotMatch(textOf(fileRow), /按 ID 合并统计/, '导入区不再常显长段说明')
+  assert.match(findAll(fileRow, (node) => node.type === Info)[0].props.message, /按 ID 合并统计/, '导入说明保留在浮层')
   const approxRow = findByClass(dataCard, 'cs-approx-row')
-  assert.equal(findAll(approxRow, (node) => node.type === Info).length, 1, '近似记录说明同样收进图标浮层')
-  assert.doesNotMatch(textOf(approxRow), /只在存在近似记录时出现/, '近似记录区不再常显长段说明')
+  assert.match(findAll(approxRow, (node) => node.type === Info)[0].props.message, /只在存在近似记录时出现/, '近似记录说明按需打开')
   assert.match(text, /恢复初始设置/, '设置页提供恢复初始设置入口')
   assert.doesNotMatch(text, /保存设置/, '即点即存后不再有「保存设置」按钮')
   assert.equal(allOf(tree, byClass('cs-format-opt')).length, 6, '六个数字格式选项')
@@ -4282,7 +4527,7 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
   assert.deepEqual(calls, [['export', 'json'], ['clear-request']], '第一次点清空只进入二次确认')
 
   const confirming = renderSettingsView({
-    t, draft, phase: 'ready', message: '', noticeState: { status: 'ready', data: backfill },
+    t, draft, group: 'data', phase: 'ready', message: '', noticeState: { status: 'ready', data: backfill },
     appearance: 'light', palette: 'blue', dataBusy: '', dataMessage: null, clearStep: true,
     retrying: false, retryError: null,
     onPatch: () => {}, onSelectFormat: () => {}, onSave: () => {}, onRetryLoad: () => {},
@@ -4295,7 +4540,7 @@ test('客户端：Dashboard 设置页包含格式、外观、统计、通知、�
   assert.match(textOf(dialog), /取消/)
 
   const previewTree = renderSettingsView({
-    ...settingsProps,
+    ...settingsProps, group: 'data',
     importPreview: { filename: 'backup.json', payload: { format: 'dsh-timespan-export', version: 1, intervals: [], tasks: [] } },
     importRestoreSettings: false,
     onPickImportFile: () => {}, onCancelImport: () => {},
@@ -4424,7 +4669,7 @@ test('客户端：周期按钮切换下方统计，首排保留所选主指标�
 })
 
 test('客户端：首屏放大页重新排版为大数字、多项统计与活跃占比圆环', async () => {
-  const { renderHeroFocusPage } = await loadClientFunctions()
+  const { renderHeroFocusPage, dshTimespanCss } = await loadClientFunctions()
   const labels = {
     todayActive: '今日活跃时长', actualOccupied: '实际占用', focusSummary: '首屏概览',
     focusSet: '设为首屏', focusUnset: '退出首屏', todayOnline: '今日在线时长',
@@ -4463,7 +4708,8 @@ test('客户端：首屏放大页重新排版为大数字、多项统计与活�
   assert.ok(ring, '首屏右栏使用圆环')
   assert.equal(ring.props['aria-label'], '活跃占比 47%', '圆环有无障碍读数')
   const ringValue = allOf(ring, byClass('cs-hero-ring-value'))[0]
-  assert.equal(ringValue.props.strokeDasharray, '47 53', '圆环弧长按活跃占比分配')
+  assert.equal(ringValue.props.style['--cs-hero-ring-progress'], 47, '圆环弧长按活跃占比分配')
+  assert.equal(ringValue.props.strokeLinecap, 'round')
   const ringLegend = textOf(allOf(page, byClass('cs-hero-ring-legend'))[0])
   assert.match(ringLegend, /活跃\s*2:48:16/, '圆环图例给出活跃时长')
   assert.match(ringLegend, /在线时长\s*5:58:08/, '圆环图例给出在线时长')
@@ -4477,7 +4723,7 @@ test('客户端：首屏放大页重新排版为大数字、多项统计与活�
     data: { ...heroSampleData(), cycles: { ...heroSampleData().cycles, day: { ...heroSampleData().cycles.day, onlineMs: 0 } } },
     t, format: 'hms', onToggleFocus: () => {},
   })
-  assert.equal(allOf(noOnline, byClass('cs-hero-ring-value'))[0].props.strokeDasharray, '0 100', '圆环在线为 0 时也归零')
+  assert.equal(findByClass(noOnline, 'cs-hero-ring-value').props.style['--cs-hero-ring-progress'], 0, '圆环在线为 0 时也归零')
 
   const taskPage = renderHeroFocusPage({
     data: heroSampleData(), t, format: 'hms', onToggleFocus: () => {}, heroMetric: 'task',
@@ -4485,9 +4731,16 @@ test('客户端：首屏放大页重新排版为大数字、多项统计与活�
   const taskRing = allOf(taskPage, byClass('cs-hero-ring'))[0]
   assert.match(taskRing.props.className, /is-task/, '任务占比圆环使用任务紫语义')
   assert.equal(taskRing.props['aria-label'], '任务占比 27%', '任务占比以任务时长为分子')
-  assert.equal(allOf(taskPage, byClass('cs-hero-ring-value'))[0].props.strokeDasharray, '27 73')
+  assert.equal(findByClass(taskPage, 'cs-hero-ring-value').props.style['--cs-hero-ring-progress'], 27)
   assert.match(textOf(allOf(taskPage, byClass('cs-hero-ring-legend'))[0]), /任务\s*1:37:14/, '任务图例给任务时长')
   assert.match(textOf(allOf(taskPage, byClass('cs-hero-meta'))[0]), /任务次数 4/, '任务主指标仍显示今日任务次数')
+
+  const emptyTask = renderHeroFocusPage({ data: { ...heroSampleData(), cycles: { day: { onlineMs: 21_488_000, taskMs: 0 } } }, t, heroMetric: 'task' })
+  const emptyArc = findByClass(emptyTask, 'cs-hero-ring-value')
+  assert.equal(emptyArc.props.style['--cs-hero-ring-progress'], 0)
+  assert.equal(emptyArc.props.strokeLinecap, 'round', '目标为零时，动画中仍需保留圆头')
+  const ringCss = declarationsFor(dshTimespanCss(), '.cs-hero-ring-value')
+  assert.match(ringCss, /opacity:\s*clamp\(0, var\(--cs-hero-ring-progress\), 1\)/, '透明度跟随动画中的弧长，到零时隐藏圆头')
 
   const weekPage = renderHeroFocusPage({
     data: heroSampleData(), t, format: 'hms', onToggleFocus: () => {}, heroMetric: 'week',
@@ -4816,7 +5069,8 @@ test('客户端：首屏缩放按钮、圆环与无边框样式，并尊重减�
 })
 
 test('客户端：仪表盘图标按钮按语义播放悬停动效', async () => {
-  const css = await loadClientCss()
+  const { dshTimespanCss } = await loadClientFunctions()
+  const css = dshTimespanCss()
   const timerCss = await loadClientTimerCss()
   // 顶栏外观：太阳转半格、月亮侧倾、系统屏轻抬。
   assert.match(css, /\.cs-appearance-toggle\[data-appearance="light"\]:hover svg[^{]*\{[^}]*rotate\(45deg\)/, '浅色太阳旋转半格')
@@ -5162,11 +5416,13 @@ test('客户端：热力图全范围复用 Host summary，过滤范围仍按 sco
   assert.equal(allOf(focus, (node) => node.type === Info).some((node) => findByClass(node.props.content, 'cs-heat-legend-summary')), false, '首屏不重复普通范围汇总')
 
   const filtered = renderDailyHeatmap({ ...common, rangeValue: 2 })
-  const filteredSummary = textOf(findByClass(
-    allOf(filtered, (node) => node.type === Info)[0].props.content, 'cs-heat-legend-summary'))
+  const filteredSummary = textOf(findByClass(filtered, 'heat-month-summary'))
+  const monthCells = allOf(filtered, byClass('heat-cell')).filter((cell) => cell.props['data-date'])
+  assert.ok(monthCells.length > 0 && monthCells.every((cell) => !textOf(cell).trim()), '单月日期格只显示连续色阶')
+  assert.ok(monthCells.every((cell) => cell.props['aria-label']), '日期和活跃仍有可访问名称')
   assert.match(filteredSummary, /累计活跃/)
   assert.match(filteredSummary, /2:00:00/, '单月过滤后按 scopedDays 客户端求和')
-  assert.match(filteredSummary, /1\/1/)
+  assert.equal(textOf(allOf(findByClass(filtered, 'heat-month-summary'), (node) => node.type === 'dd')[0]).trim(), '1')
   assert.doesNotMatch(filteredSummary, /24:00:00/, '过滤范围不复用整段 Host summary')
 })
 
@@ -5435,12 +5691,24 @@ test('客户端：热力图卡片含月份刻度、星期标签与色带浮层',
   // 3m/6m 的月份刻度仍在网格上方，全年才移到网格下方。
   const heatBody = findByClass(tree, 'heatmap-body')
   assert.ok(heatBody && !hasClass(heatBody, 'is-year'), '3m/6m 容器不带 is-year')
+  assert.ok(findByClass(findByClass(tree, 'heat-compact-plot'), 'heatmap-body'), '周网格复用紧凑卡片绘图区')
   assert.equal(typeof heatBody.props.ref, 'function', '横向滚动容器挂初始对齐回调')
-  const scrollNode = { dataset: {}, scrollLeft: 0, scrollWidth: 900, clientWidth: 300 }
+  let bounds = { left: 118, right: 136 }
+  const monthLabel = { style: {}, getBoundingClientRect: () => bounds }
+  const scrollNode = {
+    dataset: {}, scrollLeft: 0, scrollWidth: 900, clientWidth: 300,
+    getBoundingClientRect: () => ({ left: 100, right: 400 }),
+    querySelector: () => ({ getBoundingClientRect: () => ({ right: 126 }) }),
+    querySelectorAll: () => [monthLabel],
+  }
   heatBody.props.ref(scrollNode)
   assert.equal(scrollNode.scrollLeft, 600, '初始滚动停在最右列，即当前实时月份')
   assert.ok(scrollNode.dataset.csScrollKey, '记住已经对齐过的范围')
+  assert.equal(monthLabel.style.visibility, 'hidden', '被左侧固定星期挡住的刻度整项隐藏')
   scrollNode.scrollLeft = 0
+  bounds = { left: 137, right: 155 }
+  heatBody.props.onScroll({ currentTarget: scrollNode })
+  assert.equal(monthLabel.style.visibility, '', '滚进视口后月份刻度重新显示')
   heatBody.props.ref(scrollNode)
   assert.equal(scrollNode.scrollLeft, 0, '同一范围内重渲染不打断用户手动滚动')
   const heatPlot = findByClass(tree, 'heat-plot')
@@ -5504,6 +5772,7 @@ test('客户端：热力图卡片含月份刻度、星期标签与色带浮层',
   const loading = renderDailyHeatmap({ series: null, status: 'loading', t, format: 'hms', nowMs: range.from, hoverTip })
   assert.match(textOf(loading), /正在加载每日活跃/)
   assert.equal(allOf(loading, byClass('cs-heatmap-card')).length, 1, '加载时也保留卡片骨架')
+  assert.ok(findByClass(findByClass(loading, 'heat-compact-plot'), 'cs-empty'), '读取期间也保留同一绘图区')
 
   const overview = renderOverviewView({
     data: sampleDashboardData(), t, isZh: true, period: 'day', onSelectPeriod() {},
@@ -5521,7 +5790,7 @@ test('客户端：热力图月份绝对定位、星期与网格共用七行对�
   const normalCard = declarationsFor(css, '.cs-heatmap-card:not(.cs-heatmap-focus)')
   assert.match(normalCard, /container-type:\s*inline-size/, '普通概览热力卡按自身宽度计算格子')
   assert.match(normalCard, /--cs-heat-cell:[^;]+100cqw[^;]+14/, '普通概览以近 3 个月的 14 周为基准统一格子尺寸')
-  assert.match(declarationsFor(css, '.heat-month'), /width:\s*calc\(7 \* var\(--cs-heat-cell\)/, '单月日历按同一格子尺寸收窄，不再撑满卡宽')
+  assert.match(declarationsFor(css, '.heat-month'), /width:\s*max-content/, '单月日历按方格实际宽度排列')
   assert.match(declarationsFor(css, '.heat-months'), /position:\s*relative/)
   assert.match(declarationsFor(css, '.heat-months span'), /position:\s*absolute/)
   const grid = declarationsFor(css, '.heat-weekgrid')
@@ -5541,7 +5810,7 @@ test('客户端：热力图月份绝对定位、星期与网格共用七行对�
   assert.doesNotMatch(declarationsFor(css, '.heat-cell'), /border:\s*1px/, '热力格只保留纯色块，不再描边')
 })
 
-test('客户端：近半年滚动时星期列固定在左侧，单月按卡宽铺成正方形', async () => {
+test('客户端：近半年滚动时星期列固定在左侧，单月日历放入等高绘图区', async () => {
   const css = await loadClientCss()
   const body = declarationsFor(css, '.heatmap-body:not(.is-year)')
   assert.match(body, /gap:\s*0/, '星期列的间距并入固定列，滚动宽度保持不变')
@@ -5551,15 +5820,16 @@ test('客户端：近半年滚动时星期列固定在左侧，单月按卡宽�
   assert.match(sticky, /padding-right:\s*8px/, '固定列自带与网格的间距')
   assert.match(sticky, /background:\s*var\(--dsw-alias-bg-layer-1\)/, '固定列用卡片底色遮住滑过的格子')
 
-  const month = declarationsFor(css, '.cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month')
-  assert.match(month, /width:\s*100%/, '普通概览的单月铺满卡片宽度')
-  assert.match(month, /max-width:\s*260px/, '单月留出可读上限，六行正方形日历仍落在首屏内')
-  const monthGrid = declarationsFor(css, '.cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month-grid')
-  assert.match(monthGrid, /grid-auto-rows:\s*auto/, '单月行高由正方形格子决定，不再压成横条')
-  assert.doesNotMatch(monthGrid, /height:\s*calc/, '单月网格不再固定成周网格的总高')
-  const monthCell = declarationsFor(css, '.cs-heatmap-card[data-layout="month"]:not(.cs-heatmap-focus) .heat-month .heat-cell')
-  assert.match(monthCell, /aspect-ratio:\s*1/, '单月格子保持正方形')
-  assert.doesNotMatch(monthCell, /aspect-ratio:\s*auto/)
+  const compact = declarationsFor(css, '.heat-compact-plot')
+  assert.match(compact, /--cs-heat-grid-height:\s*calc\(7 \* var\(--cs-heat-cell\)/, '绘图区根据七行周网格计算高度')
+  assert.match(compact, /grid-template:\s*var\(--cs-heat-plot-height\)/, '周网格和单月共用绘图区高度')
+  assert.match(declarationsFor(css, '.heat-compact-plot::before'), /overflow-x:\s*scroll/, '系统滚动条占高度时也预留相同位置')
+  assert.match(declarationsFor(css, '.cs-heatmap-card .cs-card-head'), /flex-wrap:\s*nowrap/, '更长的单月标题不会把控件推到新一行')
+  const month = declarationsFor(css, '.heat-compact-plot .heat-month')
+  assert.match(month, /--cs-heat-month-cell:[^;]+var\(--cs-heat-plot-height\)[^;]+var\(--cs-heat-month-weeks\)/, '单月按周数分配同一高度预算')
+  assert.match(declarationsFor(css, '.heat-month-weekdays, .heat-month-grid'), /grid-template-columns:\s*repeat\(7,\s*var\(--cs-heat-month-cell\)\)/, '单月七列和星期刻度对齐')
+  const monthCell = declarationsFor(css, '.heat-month .heat-cell')
+  assert.match(monthCell, /aspect-ratio:\s*1/, '日期格保持正方形')
 
   const legend = declarationsFor(css, '.cs-heat-legend')
   assert.match(legend, /flex-direction:\s*column/, '带汇总时浮层纵排：色带在上、读数在下')
@@ -5602,7 +5872,7 @@ test('客户端：条状图首屏统计给出峰值桶、最活跃时段、活�
 })
 
 test('客户端：条状图首屏独立成页，按可用高度重排并给出统计与悬停浮层', async () => {
-  const { renderTrendFocusPage, TREND_FOCUS_HEIGHT } = await loadClientFunctions()
+  const { renderTrendFocusPage, TREND_FOCUS_HEIGHT, dshTimespanCss } = await loadClientFunctions()
   assert.equal(TREND_FOCUS_HEIGHT, 360, '首屏图形使用独立高度')
   const labels = {
     trendFocusTitle: '活跃与任务趋势', focusSummary: '首屏概览', trendInfo: '活跃与任务独立统计',
@@ -5637,10 +5907,17 @@ test('客户端：条状图首屏独立成页，按可用高度重排并给出�
   const bars = allOf(page, byClass('cs-bar'))
   assert.ok(bars.length >= 2, '首屏仍渲染真实柱形')
   const tallest = Math.max(...bars.map((bar) => bar.props['data-bar-height']))
-  assert.equal(tallest, TREND_FOCUS_HEIGHT - 12, '柱高按可用高度计算而不是拉宽')
+  const gridLines = chartSvg.children.filter((node) => node.type === 'line')
+  const baseline = Math.max(...gridLines.map((node) => node.props.y1))
+  const topGrid = Math.min(...gridLines.map((node) => node.props.y1))
+  assert.equal(baseline - tallest, topGrid, '最高柱顶与顶部虚线对齐')
+  const hoverCss = declarationsFor(dshTimespanCss(), '.cs-trend-focus .cs-bar-group:hover .cs-bar-pair')
+  const hoverScaleY = Number(hoverCss.match(/scale\([^,]+,\s*([\d.]+)\)/)?.[1])
+  const hoveredTop = baseline - tallest * hoverScaleY
+  assert.ok(hoveredTop >= 0 && hoveredTop < topGrid, '最高柱悬停时越过虚线并保留完整柱顶')
 
   const groups = allOf(page, byClass('cs-bar-group'))
-  groups[1].props.onMouseEnter(fakeEvent())
+  groups[1].props.onMouseOver(fakeEvent())
   assert.equal(hoverEvents[0].title, '11:00', '悬停浮出该时段')
   assert.equal(hoverEvents[0].rows[0].value, '1:00:00', '浮出活跃时长')
   assert.equal(hoverEvents[0].rows[1].value, '0:30:00', '浮出任务时长')
@@ -5712,6 +5989,11 @@ test('客户端：条状图首屏按可用高度铺开、悬停分组放大并�
     /brightness\(1\.12\)/,
     '悬停分组提亮')
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cs-trend-focus/, '减少动效下取消首屏动画')
+  assert.match(
+    declarationsFor(css, '.cs-page .cs-bar-group:is(.is-hot, :hover, :focus-visible) .cs-bar-pair'),
+    /transform:\s*none/,
+    '仪表盘在减少动效下取消柱组缩放',
+  )
 })
 
 test('客户端：投入节奏按实际高度绘制，概览补足窗口底部留白', async () => {
@@ -6003,6 +6285,7 @@ test('客户端：单月视图为 7 列日历且汇总只统计本月', async ()
   const card = allOf(tree, byClass('cs-heatmap-card'))[0]
   assert.equal(card.props['data-range'], 8, '月份范围规范化为数字')
   assert.equal(card.props['data-layout'], 'month')
+  assert.ok(findByClass(findByClass(card, 'heat-compact-plot'), 'heat-month'), '单月复用紧凑卡片绘图区')
   assert.match(textOf(card), /8月每日活跃/, '单月标题的 {month} 占位替换成中文月份')
   assert.equal(allOf(tree, byClass('heat-year-grid')).length, 0, '单月不渲染全年矩阵')
   const weekdays = allOf(tree, byClass('heat-month-weekdays'))[0]
@@ -6015,11 +6298,13 @@ test('客户端：单月视图为 7 列日历且汇总只统计本月', async ()
   assert.equal(realCells.length, 31, '只渲染 8 月的 31 天')
   assert.ok(realCells.every((cell) => String(cell.props['data-date']).startsWith('2026-08-')))
   assert.deepEqual(cells.slice(0, 5).map((cell) => hasClass(cell, 'is-pad')), [true, true, true, true, true])
-  const summary = findByClass(allOf(tree, (node) => node.type === Info)[0].props.content, 'cs-heat-legend-summary')
-  assert.ok(summary, '模块图标浮层里有覆盖度读数')
+  const summary = findByClass(tree, 'heat-month-summary')
+  assert.ok(summary, '日历旁提供本月汇总')
+  const legend = findByClass(allOf(tree, (node) => node.type === Info)[0].props.content, 'cs-heat-legend-summary')
+  assert.match(textOf(legend), /21\/21/, '详细图例显示有观测日中的覆盖度')
   const summaryText = textOf(summary)
   assert.match(summaryText, /活跃天数/)
-  assert.match(summaryText, /21\/21/)
+  assert.equal(textOf(allOf(summary, (node) => node.type === 'dd')[0]).trim(), '21')
   assert.match(summaryText, /累计活跃/)
   assert.match(summaryText, /21:00:00/, '汇总只累加本月有观测的 21 天，不含相邻月份')
   assert.doesNotMatch(summaryText, /100:00:00/, '相邻月份的大数值不混入本月汇总')
@@ -6045,7 +6330,7 @@ test('客户端：范围菜单上方空间不足时自动翻到下方并夹取�
   assert.ok(edge.left <= 1200 - 224 - 8, '右边缘按视口夹取')
 })
 
-test('客户端：热力图范围选择器按跨度与单月分组，选中项用卡片高亮', async () => {
+test('客户端：热力图范围使用圆形跨度图案，单月只标一次月份', async () => {
   const { renderDailyHeatmap, HeatRangePicker, React } = await loadClientFunctions()
   const labels = {
     heatmapTitle: '每日活跃',
@@ -6074,23 +6359,23 @@ test('客户端：热力图范围选择器按跨度与单月分组，选中项�
   const rendered = React.render(HeatRangePicker, picker.props)
   const trigger = findByClass(rendered, 'heat-range-trigger')
   assert.equal(trigger.props['aria-expanded'], false, '收起态 aria-expanded=false')
+  assert.equal(trigger.props.role, 'combobox', '范围选项通过组合框活动项导航')
   assert.equal(trigger.props['aria-label'], '统计范围 · 近3个月', '图标按钮用可访问名称说明当前范围')
-  assert.equal(textOf(trigger).trim(), '', '触发器不再显示文字与下拉箭头')
+  assert.equal(textOf(trigger).trim(), '', '收起时用一枚图标表达当前跨度')
+  assert.equal(trigger.children.length, 1, '触发器没有伴随文字或箭头')
   const glyphOf = (node) => findAll(node, (item) => item.type === 'svg' && hasClass(item, 'heat-range-glyph'))[0]
-  const arcsOf = (node) => findAll(node, (item) => hasClass(item, 'heat-range-span-arc'))
-  const tracksOf = (node) => findAll(node, (item) => hasClass(item, 'heat-range-span-track'))
   const labelOf = (node) => textOf(findByClass(node, 'heat-range-tile-label')).trim()
   const triggerGlyph = glyphOf(trigger)
   assert.ok(triggerGlyph, '触发器是一枚范围图标')
   assert.equal(triggerGlyph.props['data-range'], '3m', '触发器声明当前范围')
   assert.equal(findAll(trigger, (node) => node.type === 'text').length, 0, '跨度图标不写文字')
-  assert.equal(arcsOf(triggerGlyph).length, 1, '近三个月用一段四分之一开口弧')
-  assert.equal(tracksOf(triggerGlyph).length, 1, '弧段下面保留一圈淡轨道')
+  assert.equal(findAll(triggerGlyph, (node) => node.type === 'rect').length, 0, '周期符号保持简洁')
+  assert.ok(findAll(triggerGlyph, (node) => node.type === 'circle').length, '周期符号共用圆形轮廓')
   const august = React.render(HeatRangePicker, { ...picker.props, value: 8 })
   const augustTrigger = findByClass(august, 'heat-range-trigger')
   assert.equal(augustTrigger.props['aria-label'], '统计范围 · 8月', '单月触发器直接报告月份')
   const augustGlyph = glyphOf(augustTrigger)
-  assert.ok(hasClass(augustGlyph, 'is-month'), '单月触发器换成数字月卡')
+  assert.ok(findByClass(augustGlyph, 'heat-range-month-page'), '单月触发器换成线框日历')
   assert.equal(textOf(augustGlyph).trim(), '8', '单月触发器显示月份数字')
   const menuNode = findByClass(rendered, 'heat-range-menu')
   assert.equal(typeof menuNode.props.style.left, 'string', '菜单用内联 left 定位')
@@ -6098,8 +6383,9 @@ test('客户端：热力图范围选择器按跨度与单月分组，选中项�
   assert.equal(allOf(rendered, byClass('heat-range-section')).length, 2, '菜单分成跨度和单月两组')
   const tiles = allOf(rendered, byClass('heat-range-tile'))
   assert.equal(tiles.length, 15, '一次渲染全部 15 项，不做滚动裁切')
-  const glyphs = tiles.map(glyphOf)
-  assert.ok(glyphs.every(Boolean), '每个跨度与月份都带范围图标')
+  const glyphs = tiles.slice(0, 3).map(glyphOf)
+  assert.ok(glyphs.every(Boolean), '每个跨度有范围图标')
+  assert.ok(tiles.slice(3).every((tile) => !glyphOf(tile)), '单月直接显示月份文案')
   assert.equal(tiles.filter((tile) => hasClass(tile, 'is-on')).length, 1, '选中项只有一块卡片高亮')
   assert.doesNotMatch(textOf(rendered), /✓/, '菜单不使用对勾')
   assert.match(textOf(tiles[0]), /近3个月/, '范围菜单含「近3个月」')
@@ -6110,31 +6396,11 @@ test('客户端：热力图范围选择器按跨度与单月分组，选中项�
     ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
     '单月分组包含 12 个月份，一律中文')
   assert.deepEqual(
-    glyphs.slice(0, 3).map((glyph) => glyph.props['data-range']),
+    glyphs.map((glyph) => glyph.props['data-range']),
     ['3m', '6m', 'year'], '跨度图标各自声明范围')
-  assert.deepEqual(
-    glyphs.slice(0, 3).map((glyph) => arcsOf(glyph).length),
-    [1, 1, 1], '每个跨度只有一段弧')
-  assert.deepEqual(
-    glyphs.slice(0, 3).map((glyph) => tracksOf(glyph).length),
-    [1, 1, 1], '每个跨度共用一圈淡轨道')
-  assert.equal(arcsOf(glyphs[0])[0].type, 'path', '近三个月用四分之一开口弧')
-  assert.equal(arcsOf(glyphs[1])[0].type, 'path', '近半年用半圈开口弧')
-  assert.equal(arcsOf(glyphs[2])[0].type, 'circle', '全年用整圈')
-  assert.equal(arcsOf(glyphs[0])[0].props.d, 'M10.00 3.60A6.4 6.4 0 0 1 16.40 10.00',
-    '近三个月扫过四分之一圈')
-  assert.equal(arcsOf(glyphs[1])[0].props.d, 'M10.00 3.60A6.4 6.4 0 0 1 10.00 16.40',
-    '近半年扫过半圈')
-  assert.notEqual(arcsOf(glyphs[0])[0].props.d, arcsOf(glyphs[1])[0].props.d, '3 个月与 6 个月的弧长不同')
-  assert.equal(tracksOf(glyphs[0])[0].props.opacity, .14, '轨道保持很淡的全年轮廓')
-  assert.deepEqual(
-    glyphs.slice(3).map((glyph) => textOf(glyph).trim()),
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
-    '单月图标直接显示阿拉伯数字')
-  assert.ok(glyphs.slice(3).every((glyph) => findAll(glyph, (node) => hasClass(node, 'heat-range-month-tile')).length === 1),
-    '单月数字带一张软底片')
-  assert.ok(glyphs.slice(3).every((glyph) => findAll(glyph, (node) => node.type === 'rect').length === 1),
-    '单月不再铺日历格')
+  const inkShape = (glyph) => findAll(glyph, (node) => node.props?.fill === 'currentColor')[0]
+  assert.notEqual(inkShape(glyphs[0]).props.d, inkShape(glyphs[1]).props.d, '季度与半年用面积不同的扇区表示')
+  assert.equal(inkShape(glyphs[2]).type, 'circle', '全年显示整周期')
   tiles.find((tile) => labelOf(tile) === '7月').props.onClick()
   assert.deepEqual(picked, [7], '点击月份回传数字范围值')
 })
@@ -6145,22 +6411,19 @@ test('客户端：热力图范围选择器使用模块卡片菜单与自适应�
   assert.doesNotMatch(css, /\.cs-select-menu\.is-grid/, '普通下拉不再保留网格变体')
   const rangeMenu = declarationsFor(css, '.heat-range-menu')
   assert.match(rangeMenu, /position:\s*fixed/, '范围菜单固定到视口')
-  assert.match(rangeMenu, /width:\s*252px/, '菜单宽度足够放下 4×3 月份卡片')
+  assert.match(rangeMenu, /width:\s*236px/, '浮层保持紧凑宽度')
   assert.match(rangeMenu, /max-height:\s*calc\(100dvh\s*-\s*24px\)/, '窄屏下菜单仍可滚动')
-  const spanTiles = declarationsFor(css, '.heat-range-tiles.is-spans')
-  assert.match(spanTiles, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, '跨度选项三列')
-  const monthTiles = declarationsFor(css, '.heat-range-tiles.is-months')
-  assert.match(monthTiles, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/, '月份选项四列三排')
+  const tiles = declarationsFor(css, '.heat-range-tiles')
+  assert.match(tiles, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, '跨度与月份均为三列，月份每季度一排')
   const selectedTile = declarationsFor(css, '.heat-range-tile.is-on')
   assert.match(selectedTile, /border-color:/, '选中月份用品牌色边框')
   assert.match(selectedTile, /background:/, '选中月份带浅底')
   assert.doesNotMatch(selectedTile, /check|✓/, '选中月份不画对勾')
   const trigger = declarationsFor(css, '.heat-range-trigger')
-  assert.match(trigger, /width:\s*26px/, '范围触发器收成 26px 图标按钮')
-  assert.match(trigger, /height:\s*26px/, '范围触发器保持正方形可点击区')
+  assert.match(trigger, /width:\s*26px/, '范围按钮是紧凑的单图标入口')
+  assert.match(trigger, /height:\s*26px/, '范围触发器与卡头控件等高')
   assert.match(trigger, /background:\s*transparent/, '图标按钮默认不画实底')
-  assert.doesNotMatch(css, /\.heat-range-trigger-label/, '触发器不再保留文字标签样式')
-  assert.match(declarationsFor(css, '.heat-range-tile.is-month'), /min-height:\s*32px/, '月份卡片容纳数字图标与文字')
+  assert.match(declarationsFor(css, '.heat-range-tile.is-month'), /min-height:\s*30px/, '月份选项保持可点击高度')
   const settingsTrigger = declarationsFor(css, '.cs-settings-select .cs-select-btn')
   assert.match(settingsTrigger, /min-width:\s*72px/, '统计口径下拉收窄到 72px')
   assert.match(settingsTrigger, /min-height:\s*30px/, '统计口径下拉保持可点击高度')
@@ -6182,8 +6445,8 @@ test('客户端：热力图范围选择器使用模块卡片菜单与自适应�
   assert.match(declarationsFor(css, '.heatmap-body.is-year .heat-weekgrid'), /grid-auto-columns:\s*minmax\(0,\s*1fr\)/, '全年 53 列等比缩放')
   assert.match(declarationsFor(css, '.heatmap-body.is-year .heat-plot'), /gap:\s*4px/, '全年月份刻度与网格之间留间距')
   assert.match(declarationsFor(css, '.heatmap-body.is-year .heat-weekdays-spacer'), /display:\s*none/, '全年去掉星期标签上方空行，七行刻度与格子严格对齐')
-  const monthGrid = declarationsFor(css, '.heat-month-grid')
-  assert.match(monthGrid, /grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\)/, '单月日历 7 列')
+  const monthGrid = declarationsFor(css, '.heat-month-weekdays, .heat-month-grid')
+  assert.match(monthGrid, /grid-template-columns:\s*repeat\(7,\s*var\(--cs-heat-month-cell\)\)/, '单月日历 7 列')
   assert.match(declarationsFor(css, '.heat-month .heat-cell'), /aspect-ratio:\s*1/, '单月格子随列宽保持正方形')
   assert.match(declarationsFor(css, '.heat-month-bars'), /grid-template-columns:\s*repeat\(12,\s*minmax\(0,\s*1fr\)\)/, '12 个月度条铺满宽度')
 })
@@ -6239,9 +6502,9 @@ test('客户端：热力图首屏上半区整幅热力图、下半区统计与�
   assert.match(declarationsFor(css, '.cs-heatmap-focus .heatmap-body:not(.is-year) .heat-plot'), /width:\s*max-content/, '3m/6m 首屏绘制区按网格实际宽度收缩')
   assert.match(declarationsFor(css, '.cs-heatmap-focus .heat-months.is-grid:not(.is-year)'), /width:\s*max-content/, '3m/6m 首屏月份刻度与网格同宽')
   const month = declarationsFor(css, '.cs-heatmap-focus[data-layout="month"] .heat-month')
-  assert.match(month, /width:[^;]+svh/, '单月日历随窗高调整')
-  assert.match(month, /margin:\s*0 auto/, '单月居中')
-  assert.match(declarationsFor(css, '.cs-heatmap-focus .heat-month-grid'), /width:\s*100%/, '单月 7 列网格铺满')
+  assert.match(month, /--cs-heat-month-cell:[^;]+svh/, '单月方格随窗高调整')
+  assert.match(month, /margin-inline:\s*auto/, '单月方格在可用绘图区内居中')
+  assert.match(declarationsFor(css, '.heat-focus-layout.is-month'), /grid-template-columns:/, '宽窗里的放大月历与范围统计并排')
   const bottom = declarationsFor(css, '.heat-focus-bottom')
   assert.match(bottom, /display:\s*grid/, '下半区统计与月度条左右分栏')
   assert.match(bottom, /grid-template-columns:\s*minmax\(0,\s*1\.05fr\)\s+minmax\(0,\s*1fr\)/, '左侧统计、右侧月度条')
@@ -6368,21 +6631,18 @@ test('客户端：英文界面仍显示英文月份/星期与 3 months/6 months/
   const monthTexts = options.slice(3).map((node) => textOf(findByClass(node, 'heat-range-tile-label')).trim())
   assert.ok(monthTexts.includes('Jan'), '英文界面月份选项含 Jan')
   assert.ok(monthTexts.includes('Dec'), '英文界面月份选项含 Dec')
-  assert.deepEqual(
-    options.slice(3).map((node) => {
-      const glyph = findAll(node, (item) => item.type === 'svg' && hasClass(item, 'heat-range-glyph'))[0]
-      return textOf(glyph).trim()
-    }),
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
-    '月份数字图标不随界面语言变化')
+  assert.deepEqual(monthTexts, ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+  const selected = React.render(HeatRangePicker, { ...picker.props, value: 8 })
+  const trigger = findByClass(selected, 'heat-range-trigger')
+  assert.equal(textOf(trigger).trim(), '8', '单月触发器的数字与语言无关')
 })
 
 test('客户端：全年 Bento 跨行、范围选择器模块尺寸与顶栏图标按钮样式', async () => {
   const css = await loadClientCss()
-  // 范围选择器收成卡片右上角的纯图标按钮。
+  // 范围入口与缩放入口共用紧凑图标尺寸。
   const rangeTrigger = declarationsFor(css, '.heat-range-trigger')
-  assert.match(rangeTrigger, /width:\s*26px/, '范围触发器保持 26px 图标按钮')
-  assert.match(rangeTrigger, /height:\s*26px/, '范围触发器为正方形')
+  assert.match(rangeTrigger, /width:\s*26px/, '范围入口只放当前图标')
+  assert.match(rangeTrigger, /height:\s*26px/, '范围入口保持紧凑')
   assert.match(declarationsFor(css, '.heat-range-trigger-glyph'), /display:\s*grid/, '触发器内直接承载范围图标')
   assert.match(declarationsFor(css, '.heat-range-glyph text'), /font-weight:\s*650/, '月份数字沿用界面字体并加粗')
   assert.match(declarationsFor(css, '.heat-range-glyph'), /overflow:\s*visible/, '图标不被窄触发按钮裁切')

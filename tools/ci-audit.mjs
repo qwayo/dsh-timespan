@@ -105,7 +105,8 @@ if (pkg?.name) {
 // ── 3. 语法检查覆盖 ───────────────────────────────────────────────
 if (pkg?.scripts?.check) {
   const checked = new Set(parseCheckedFiles(pkg.scripts.check))
-  const required = ['index.js', 'client.js', ...listJsFiles('src'), ...listJsFiles('test'), ...listJsFiles('tools')]
+  const clientChunks = (pkg.files ?? []).filter((path) => /^client\.[\w.-]+\.js$/u.test(path))
+  const required = ['index.js', 'client.js', ...clientChunks, ...listJsFiles('src'), ...listJsFiles('test'), ...listJsFiles('tools')]
   for (const file of required) {
     if (!checked.has(file)) fail('syntax-coverage', `${file} 没有被 npm run check 覆盖`)
   }

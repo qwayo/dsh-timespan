@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   approximateNoticeDismissed: false,
   timerPresetMinutes: 25,
   timerSound: true,
+  planSound: true,
   // 关闭会话悬浮窗只改变展示，不停止独立计时或到期提醒。
   floatingEnabled: true,
   // 悬浮窗默认仅显示计时；指针钟由用户主动开启。
@@ -162,6 +163,7 @@ export function normalizeSettings(value) {
     approximateNoticeDismissed: normalizeApproximateNoticeDismissed(source.approximateNoticeDismissed),
     timerPresetMinutes: normalizeTimerPresetMinutes(source.timerPresetMinutes),
     timerSound: source.timerSound !== false,
+    planSound: source.planSound !== false,
     floatingEnabled: source.floatingEnabled !== false,
     floatingShowClock: source.floatingShowClock === true,
     analysisProvider: normalizeAnalysisChoice(source.analysisProvider),
@@ -193,6 +195,7 @@ export function mergeSettings(current, patch) {
       : base.approximateNoticeDismissed,
     timerPresetMinutes: Object.hasOwn(incoming, 'timerPresetMinutes') ? incoming.timerPresetMinutes : base.timerPresetMinutes,
     timerSound: Object.hasOwn(incoming, 'timerSound') ? incoming.timerSound : base.timerSound,
+    planSound: Object.hasOwn(incoming, 'planSound') ? incoming.planSound : base.planSound,
     floatingEnabled: Object.hasOwn(incoming, 'floatingEnabled') ? incoming.floatingEnabled : base.floatingEnabled,
     floatingShowClock: Object.hasOwn(incoming, 'floatingShowClock') ? incoming.floatingShowClock : base.floatingShowClock,
     analysisProvider: Object.hasOwn(incoming, 'analysisProvider') ? incoming.analysisProvider : base.analysisProvider,
