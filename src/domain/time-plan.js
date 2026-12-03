@@ -222,8 +222,7 @@ export function getPlanSchedules(plan, at) {
   for (const schedule of plan.schedules) {
     const nextDate = nextDateFor(plan, schedule, at, index)
     if (!nextDate) continue
-    const { title, startTime, endTime, repeat, date, weekdays } = schedule.versions.at(-1)
-    schedules.push({ id: schedule.id, title, startTime, endTime, repeat, date, weekdays, nextDate })
+    schedules.push({ id: schedule.id, ...scheduleFields(schedule.versions.at(-1)), nextDate })
   }
   schedules.sort((a, b) => a.nextDate.localeCompare(b.nextDate) || a.startTime.localeCompare(b.startTime))
   return { now: at, date: dateKey(at), schedules }
@@ -280,6 +279,10 @@ function draftVersion(input, at) {
   }
 }
 
+function scheduleFields({ title, startTime, endTime, repeat, date, weekdays }) {
+  return { title, startTime, endTime, repeat, date, weekdays }
+}
+
 /** 只检查本次将真正产生的日期事项；一次性日期直接取日历键。 */
 export function checkPlanOverlap(plan, input, at) {
   if (input?.id === undefined && input?.requestId && plan.schedules.some((row) => row.requestId === input.requestId)) return { overlaps: [] }
@@ -322,6 +325,35 @@ export function checkPlanOverlap(plan, input, at) {
     }
   }
   return { overlaps }
+}
+
+/** 会话入口在 Host 本地解释相对日期，并在同一次写锁内检查和创建。 */
+export function addTimePlanSchedule(plan, input, at, newId) {
+  const { title, startTime, endTime, date, weekdays, requestId, confirmOverlap = false } = input ?? {}
+  if ((date === undefined) === (weekdays === undefined) || typeof confirmOverlap !== 'boolean') {
+    fail('INVALID_INPUT', '请选择一个日期或指定重复的星期，并使用明确的重叠确认状态')
+  }
+  const once = date !== undefined
+  const today = dateKey(at)
+  const localDate = date === 'today' ? today : date === 'tomorrow' ? dayAfter(today) : date
+  // 工具调用标识由模型提供方给出。同一标识带来不同安排时仍须分别创建。
+  const saveRequestId = requestId === undefined ? undefined
+    : JSON.stringify([requestId, title, startTime, endTime, localDate, weekdays, confirmOverlap])
+  const existing = saveRequestId === undefined ? null : plan.schedules.find((row) => row.requestId === saveRequestId)
+  if (existing) {
+    return { result: { status: 'created', schedule: { id: existing.id, ...scheduleFields(existing.versions[0]) } } }
+  }
+  const draft = { action: 'save', title, startTime, endTime, date: localDate, weekdays, requestId: saveRequestId,
+    repeat: once ? 'once' : 'weekly' }
+  if (!confirmOverlap) {
+    const { overlaps } = checkPlanOverlap(plan, draft, at)
+    if (overlaps.length) {
+      return { result: { status: 'overlap', proposal: scheduleFields(draftVersion(draft, at)), overlaps } }
+    }
+  }
+  const next = applyTimePlanAction(plan, draft, at, newId)
+  const created = next.schedules.at(-1)
+  return { next, result: { status: 'created', schedule: { id: created.id, ...scheduleFields(created.versions[0]) } } }
 }
 
 function requireEditablePlan(plan, schedule, at, index) {

@@ -470,7 +470,7 @@ test('只读：工具调用前后导出的原始区间、任务与设置完全�
   assert.deepEqual(after, before, '工具只读，不得修改区间、任务或设置')
 })
 
-test('Host 接线：apply 注册 timespan_stats', async () => {
+test('Host 接线：apply 注册统计工具和计划安排工具', async () => {
   const domain = createMemoryDomain()
   const registered = []
   let cleanup
@@ -497,10 +497,12 @@ test('Host 接线：apply 注册 timespan_stats', async () => {
 
   const { apply } = await import('../index.js')
   await apply(ctx)
-  assert.equal(registered.length, 1)
-  assert.equal(registered[0].name, 'timespan_stats')
+  assert.deepEqual(registered.map(({ name }) => name), ['timespan_stats', 'timespan_plan_add'])
   const value = await registered[0].execute({ period: 'day' })
   assert.equal(value.ok, true)
+  const plan = await registered[1].execute({ title: '测试安排', date: 'tomorrow', startTime: '09:00', endTime: '10:00' })
+  assert.equal(plan.status, 'created')
+  assert.equal(domain.global.get().timePlan.schedules[0].id, plan.schedule.id)
 
   await cleanup()
 })

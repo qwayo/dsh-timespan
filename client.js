@@ -352,6 +352,7 @@ window.__ModuleLoader__.load({
       commandCountdown: '开始 {minutes} 分钟倒计时',
       commandTimerStatus: '查看计时状态',
       commandReview: '回顾当前会话',
+      commandPlanHelp: '计划命令用法',
       commandCurrentSession: '当前会话',
       commandReviewResult: '回顾范围为当前会话，请核对范围后生成。',
       commandUnavailable: '当前会话无法执行 /timespan。',
@@ -931,6 +932,7 @@ window.__ModuleLoader__.load({
       commandCountdown: 'Start a {minutes}-minute countdown',
       commandTimerStatus: 'Show timer status',
       commandReview: 'Review this session',
+      commandPlanHelp: 'Plan command help',
       commandCurrentSession: 'Current session',
       commandReviewResult: 'Review scope set to this session. Check the scope before generating.',
       commandUnavailable: '/timespan is unavailable in this session.',
@@ -3157,6 +3159,7 @@ window.__ModuleLoader__.load({
               { id: 'stats session', label: t('commandSessionStats'), group: statsGroup },
               { id: 'stats today', label: t('commandTodayStats'), group: statsGroup },
               ...timers,
+              { id: 'plan', label: t('commandPlanHelp') },
               { id: 'review', label: t('commandReview') },
             ]
           },
@@ -4909,108 +4912,87 @@ window.__ModuleLoader__.load({
         (Array.isArray(data?.workspaces) && data.workspaces.some((row) => row.approximate === true))
     }
 
-    const DASHBOARD_LOADING = { status: 'loading', data: null, receivedAt: 0, rangeKey: null }
+    const STATS_LOADING = { status: 'loading', data: null, receivedAt: 0 }
 
-    /**
-     * 页面按周期重新取数。切换时保留周期卡，明细在新周期返回前显示加载状态，
-     * 避免误把旧数据当成新周期。刷新间隔或 refreshNonce 变化只重建定时器并立即取一次，
-     * 不会把已渲染的仪表盘闪回 loading。回填进行时缩短间隔，完成后由
-     * refreshNonce 立刻补一次，数字因此无需刷新页面就能出现。
-     */
-    function useDashboard(ctx, period, refreshMs, refreshNonce, options = {}) {
-      const enabled = options.enabled !== false
-      const view = options.view === 'details' ? 'details' : 'dashboard'
-      const rangeFrom = Number(options.range?.from)
-      const from = Number.isFinite(rangeFrom) ? rangeFrom : null
-      const rangeTo = Number(options.range?.to)
-      const to = Number.isFinite(rangeTo) ? rangeTo : null
-      const rangeKey = view === 'details' ? `${from}:${to}` : null
-      const [state, setState] = React.useState(DASHBOARD_LOADING)
+    /** 同一范围的轮询和显式刷新共享响应顺序，范围切换时结束这一组读取。 */
+    function useStatisticsSnapshot(ctx, { method, project, period, view, from, to, refreshMs, refreshNonce,
+      enabled, retain }) {
+      const rangeKey = `${method}:${period}:${view}:${from}:${to}`
+      const [state, setState] = React.useState(STATS_LOADING)
       const loadRef = React.useRef(null)
-      React.useEffect(() => {
-        if (rangeKey !== null) setState(DASHBOARD_LOADING)
+      const matches = (snapshot) => snapshot.ctx === ctx && snapshot.rangeKey === rangeKey
+      React.useLayoutEffect(() => {
+        if (retain === 'none') setState(STATS_LOADING)
         if (!enabled) return undefined
+        if (retain === 'range') setState((previous) => matches(previous) ? previous : STATS_LOADING)
+        const payload = period === undefined ? {} : { period, view }
+        if (from !== undefined) payload.from = from
+        if (to !== undefined) payload.to = to
         let active = true
-        if (rangeKey === null) setState((previous) => ({ ...previous, status: 'loading' }))
-        const load = async () => {
+        let issued = 0
+        let applied = 0
+        loadRef.current = async () => {
+          if (!active) return
+          const ticket = ++issued
           try {
-            const payload = { period, view }
-            // 明细预设范围只传起点，终点由 Host 取当前时刻；「全部」的起点是 0。
-            if (from !== null) payload.from = from
-            if (to !== null) payload.to = to
-            const value = await callHost(ctx, 'queryStats', payload)
-            if (!active) return
-            // 语言随统计一起带回：仪表盘首屏不必等设置读接口。
-            applyLanguage(value?.language)
-            setState({ status: 'ready', data: normalizeDashboard(value), receivedAt: Date.now(), rangeKey })
+            const value = await callHost(ctx, method, payload)
+            if (!active || ticket < applied) return
+            const data = project(value)
+            applied = ticket
+            setState({ status: 'ready', data, receivedAt: Date.now(), ctx, rangeKey })
           } catch {
-            if (!active) return
-            setState((previous) => ({ ...(rangeKey === null ? previous : DASHBOARD_LOADING), status: 'error', rangeKey }))
+            if (!active || ticket < applied) return
+            applied = ticket
+            setState((previous) => {
+              const keep = retain === 'range' ? matches(previous) : retain === 'previous' && previous.ctx === ctx
+              return { ...(keep ? previous : STATS_LOADING), status: 'error', ctx, rangeKey }
+            })
           }
         }
-        loadRef.current = load
         return () => {
           active = false
           loadRef.current = null
         }
-      }, [ctx, period, view, from, to, rangeKey, enabled])
+      }, [ctx, rangeKey, enabled, project, retain])
       React.useEffect(() => {
-        if (!enabled || typeof loadRef.current !== 'function') return undefined
-        loadRef.current()
-        const timer = setInterval(() => {
-          if (typeof loadRef.current === 'function') loadRef.current()
-        }, refreshMs)
+        const load = loadRef.current
+        if (!load) return undefined
+        void load()
+        const timer = setInterval(load, refreshMs)
         return () => clearInterval(timer)
-      }, [ctx, period, view, from, to, refreshMs, refreshNonce, enabled])
-      return state.rangeKey === rangeKey ? state : DASHBOARD_LOADING
+      }, [ctx, rangeKey, enabled, project, retain, refreshMs, refreshNonce])
+      if (matches(state)) return state
+      // 概览跨周期继续显示周期卡；会话明细和热力图首帧隐藏旧范围。
+      return retain === 'previous' && state.ctx === ctx ? { ...state, status: 'loading' } : STATS_LOADING
     }
 
-    const DAILY_SERIES_LOADING = { status: 'loading', data: null, rangeKey: null }
+    function projectDashboard(value) {
+      // 语言随统计一起带回，仪表盘首屏不必等设置读接口。
+      applyLanguage(value?.language)
+      return normalizeDashboard(value)
+    }
 
-    /**
-     * 每日热力图取数：范围由页面按本地日历计算，这里只调用 Host 的 queryDailySeries，
-     * 不在客户端伪造任何日序列。切到其它视图时暂停；返回同范围时保留快照并刷新。
-     */
+    function useDashboard(ctx, period, refreshMs, refreshNonce, options = {}) {
+      const view = options.view === 'details' ? 'details' : 'dashboard'
+      const from = Number(options.range?.from)
+      const to = Number(options.range?.to)
+      // 明细预设范围只传起点，终点由 Host 取当前时刻。「全部」的起点是 0。
+      return useStatisticsSnapshot(ctx, { method: 'queryStats', project: projectDashboard, period, view,
+        from: Number.isFinite(from) ? from : undefined, to: Number.isFinite(to) ? to : undefined,
+        refreshMs, refreshNonce, enabled: options.enabled !== false, retain: view === 'details' ? 'none' : 'previous' })
+    }
+
+    function projectDailySeries(value) {
+      if (value === null || typeof value !== 'object' || !Array.isArray(value.days)) {
+        throw new Error('queryDailySeries 返回结构非法')
+      }
+      return value
+    }
+
+    /** 切到其它视图时暂停，返回同范围时保留已显示的日序列并刷新。 */
     function useDailySeries(ctx, range, refreshMs, refreshNonce, enabled = true) {
-      const [state, setState] = React.useState(DAILY_SERIES_LOADING)
-      const loadRef = React.useRef(null)
-      const from = Number(range?.from)
-      const to = Number(range?.to)
-      const rangeKey = `${from}:${to}`
-      React.useEffect(() => {
-        if (!enabled) return undefined
-        let active = true
-        // 只有实际范围变化才清空；重新启用查询不能让已显示的热力格反复卸载入场。
-        setState((previous) => previous.rangeKey === rangeKey ? previous : { ...DAILY_SERIES_LOADING, rangeKey })
-        const load = async () => {
-          try {
-            const value = await callHost(ctx, 'queryDailySeries', { from, to })
-            if (!active) return
-            if (value === null || typeof value !== 'object' || !Array.isArray(value.days)) {
-              throw new Error('queryDailySeries 返回结构非法')
-            }
-            setState({ status: 'ready', data: value, rangeKey })
-          } catch {
-            if (!active) return
-            setState((previous) => ({ ...previous, status: 'error', rangeKey }))
-          }
-        }
-        loadRef.current = load
-        return () => {
-          active = false
-          loadRef.current = null
-        }
-      }, [ctx, from, to, rangeKey, enabled])
-      React.useEffect(() => {
-        if (!enabled || typeof loadRef.current !== 'function') return undefined
-        loadRef.current()
-        const timer = setInterval(() => {
-          if (typeof loadRef.current === 'function') loadRef.current()
-        }, refreshMs)
-        return () => clearInterval(timer)
-      }, [ctx, from, to, refreshMs, refreshNonce, enabled])
-      // 新范围首次绘制即隐藏旧序列，不等 effect 才纠正月份和日格。
-      return state.rangeKey === rangeKey ? state : DAILY_SERIES_LOADING
+      return useStatisticsSnapshot(ctx, { method: 'queryDailySeries', project: projectDailySeries,
+        from: Number(range?.from), to: Number(range?.to), refreshMs, refreshNonce, enabled, retain: 'range' })
     }
 
     function formatPercent(share) {
@@ -5145,6 +5127,7 @@ window.__ModuleLoader__.load({
         className: 'cs-hover-tip',
         role: 'tooltip',
         style,
+        'data-anchor-edge': tip.anchorEdge,
         'data-placement': position?.placement ?? 'top',
       },
         h('strong', { className: 'cs-hover-tip-title' }, tip.title),
@@ -5179,35 +5162,23 @@ window.__ModuleLoader__.load({
           setPosition((previous) => previous?.left === next.left && previous.top === next.top && previous.placement === next.placement
             ? previous : next)
         }
-        const settle = (event) => {
-          const target = event.target
-          if (target?.contains?.(anchor) || anchor.contains(target)) place()
-        }
         place()
         const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(place) : null
         observer?.observe(anchor)
         observer?.observe(node)
         window.addEventListener('scroll', place, true)
         window.addEventListener('resize', place)
-        if (anchorEdge) {
-          window.addEventListener('transitionend', settle, true)
-          window.addEventListener('animationend', settle, true)
-        }
         return () => {
           observer?.disconnect()
           window.removeEventListener('scroll', place, true)
           window.removeEventListener('resize', place)
-          if (anchorEdge) {
-            window.removeEventListener('transitionend', settle, true)
-            window.removeEventListener('animationend', settle, true)
-          }
         }
       }, [tip])
       if (!tip) return null
       return renderHoverTip(tip, position, { id, ref })
     }
 
-    /** 保留锚点元素，滚动、缩放及柱形过渡完成后使用当下的绘制位置。 */
+    /** 保留锚点元素，浮层会在滚动、窗口缩放或尺寸变化时重新定位。 */
     function useHoverTip() {
       const [tip, setTip] = React.useState(null)
       const show = (content, event, anchor = event?.currentTarget) => {
@@ -5238,11 +5209,12 @@ window.__ModuleLoader__.load({
     }
 
     function buildTrendTip(bucket, period, t, isZh, format = 'hms') {
+      if (!(bucket.activeMs > 0 || bucket.taskMs > 0)) return null
       return {
         kind: 'bucket',
         key: bucket.key,
         title: bucketLabel(bucket, period, isZh),
-        rows: bucket.future ? [{ key: 'future', label: t('trendNotStarted'), value: '—' }] : [
+        rows: [
           { key: 'active', label: t('activeLabel'), value: formatDuration(bucket.activeMs, format) },
           { key: 'task', label: t('taskLabel'), value: formatDuration(bucket.taskMs, format) },
         ],
@@ -5327,7 +5299,7 @@ window.__ModuleLoader__.load({
         + ` A ${n(topRx)} ${n(topRy)} 0 0 1 ${n(x + topRx)} ${n(y)} Z`
     }
 
-    /** 原生 SVG 双系列柱状图；每个时段分组带透明命中区，悬浮或聚焦时整体放大并浮出数值。 */
+    /** 原生 SVG 双系列柱状图，柱形动效与透明命中区分层。 */
     function renderTrendChart(trend, period, t, isZh, hover, actions = {}, format = 'hms') {
       const width = 1000
       // 首屏页可传入更大的 viewBox 高度，柱高、基线、网格与纵轴标签全部按它重算。
@@ -5346,45 +5318,41 @@ window.__ModuleLoader__.load({
       const barMax = finite(actions?.barMax) || 16
       const barWidth = Math.max(1.5, Math.min(slot * barRatio, barSlot * barRatio, barMax))
       const gap = Math.max(1, barSlot * 0.05)
-      const renderBar = (key, x, duration, fill, index) => {
-        const barHeight = Math.max(1.5, (duration / peak) * usable)
-        const y = baseline - barHeight
-        return h('path', {
+      const renderBar = ({ key, x, y, height, fill }, index) =>
+        h('path', {
           key,
           className: 'cs-bar cs-reveal-y',
           style: chartStagger(index, count),
-          d: barOutline(x, y, barWidth, barHeight),
+          d: barOutline(x, y, barWidth, height),
           fill,
           'data-bar-x': Math.round(x * 100) / 100,
           'data-bar-width': Math.round(barWidth * 100) / 100,
-          'data-bar-height': Math.round(barHeight * 100) / 100,
+          'data-bar-height': Math.round(height * 100) / 100,
         })
-      }
       const groups = []
       trend.forEach((bucket, index) => {
-        const left = index * slot + (slot - barWidth * 2 - gap) / 2
-        const label = bucketLabel(bucket, period, isZh)
         const tip = buildTrendTip(bucket, period, t, isZh, format)
+        if (!tip) return
+        const left = index * slot + (slot - barWidth * 2 - gap) / 2
         const hot = hover?.kind === 'bucket' && hover.key === bucket.key
-        const bars = []
-        if (bucket.activeMs > 0) {
-          bars.push(renderBar(`active-${bucket.key}`, left, bucket.activeMs, 'var(--cs-chart-active)', index))
-        }
-        if (bucket.taskMs > 0) {
-          bars.push(renderBar(`task-${bucket.key}`, left + barWidth + gap, bucket.taskMs, 'var(--cs-task)', index))
-        }
+        const bars = [
+          { key: 'active', x: left, duration: bucket.activeMs, fill: 'var(--cs-chart-active)' },
+          { key: 'task', x: left + barWidth + gap, duration: bucket.taskMs, fill: 'var(--cs-task)' },
+        ].filter(({ duration }) => duration > 0).map(({ key, x, duration, fill }) => {
+          const height = Math.max(1.5, (duration / peak) * usable)
+          return { key, x, y: baseline - height, height, fill }
+        })
         const showTip = (event) => {
           const group = event.currentTarget
-          const column = event.target?.closest?.('.cs-bar') ?? (bars.length ? group.querySelector?.('.cs-bar-pair') : null)
-          const anchor = column ?? group.querySelector?.('.cs-bar-hit') ?? group
-          actions.onHover?.({ ...tip, anchorEdge: column ? 'top' : 'bottom' }, event, anchor)
+          const anchor = event.target?.closest?.('.cs-bar-anchor') ?? group.querySelector?.('.cs-bar-anchors') ?? group
+          actions.onHover?.({ ...tip, anchorEdge: 'top' }, event, anchor)
         }
         const groupProps = {
           key: bucket.key,
           className: `cs-bar-group${hot ? ' is-hot' : ''}`,
           tabIndex: 0,
           role: 'button',
-          'aria-label': bucket.future ? `${label} · ${t('trendNotStarted')}` : `${label} · ${t('activeLabel')} ${formatDuration(bucket.activeMs, format)} · ${t('taskLabel')} ${formatDuration(bucket.taskMs, format)}`,
+          'aria-label': [tip.title, ...tip.rows.map(({ label, value }) => `${label} ${value}`)].join(' · '),
           onKeyDown: (event) => {
             if (moveFocusByKey(event, '.cs-bar-group')) return
             if (isActivationKey(event) && actions.onHover) {
@@ -5408,7 +5376,9 @@ window.__ModuleLoader__.load({
             x: index * slot, y: 0, width: slot, height: baseline,
             fill: 'transparent', 'aria-hidden': true,
           }),
-          h('g', { key: `pair-${bucket.key}`, className: 'cs-bar-pair' }, ...bars)))
+          h('g', { className: 'cs-bar-anchors', 'aria-hidden': true }, bars.map(({ key, x, y, height }) =>
+            h('rect', { key, className: 'cs-bar-anchor', x, y, width: barWidth, height }))),
+          h('g', { className: 'cs-bar-pair', 'aria-hidden': true }, bars.map((bar) => renderBar(bar, index)))))
       })
       const grid = [0.25, 0.5, 0.75, 1].map((ratio) => h('line', {
         key: `grid-${ratio}`,
@@ -5775,12 +5745,13 @@ window.__ModuleLoader__.load({
                 ...hoverTipProps(hoverTip, name, [
                   { key: 'task', label: t('taskLabel'), value: formatDuration(row.taskMs, format) },
                   { key: 'share', label: t('colShare'), value: formatPercent(row.share) },
-                ], { anchorSelector: '.cs-ranking-bar i', anchorEdge: 'end' }),
+                ], { anchorSelector: '.cs-ranking-fill', anchorEdge: 'end' }),
               },
                 h('span', { className: 'cs-rank-index' }, String(index + 1).padStart(2, '0')),
                 h('span', { className: 'cs-ranking-name' }, name),
                 h(ChartReveal, { as: 'span', className: 'cs-ranking-bar', 'aria-hidden': true },
-                  h('i', { className: 'cs-reveal-x', style: { width: formatPercent(row.share), ...chartStagger(index, rows.length) } })),
+                  h('span', { className: 'cs-ranking-fill', style: { width: formatPercent(row.share) } },
+                    h('i', { className: 'cs-reveal-x', style: chartStagger(index, rows.length) }))),
                 h('span', { className: 'cs-ranking-time' }, formatDuration(row.taskMs, format)))
             })))
     }
@@ -7232,13 +7203,17 @@ window.__ModuleLoader__.load({
                 h(ChartReveal, { className: 'cs-distribution-strip', role: 'group', 'aria-label': t('trendBreakdownTitle') }, buckets.map((bucket, index) => {
                   const level = bucket.future || finite(bucket.activeMs) <= 0 ? 0 : Math.max(1, Math.ceil(finite(bucket.activeMs) / max * 5))
                   const tip = buildTrendTip(bucket, shownPeriod, t, isZh, format)
-                  return h('span', { key: bucket.key, tabIndex: 0,
+                  const interaction = tip ? {
+                    tabIndex: 0,
+                    onKeyDown: (event) => moveFocusByKey(event, '.cs-distribution-cell[tabindex]'),
+                    'aria-label': [tip.title, ...tip.rows.map(({ label, value }) => `${label} ${value}`)].join(' · '),
+                    ...hoverTipProps(hoverTip, tip.title, tip.rows, { anchorEdge: 'top' }),
+                  } : { 'aria-hidden': true }
+                  return h('span', { key: bucket.key,
                     className: `cs-distribution-cell is-level-${level}${bucket.future ? ' is-future' : ''}`,
-                    style: chartStagger(index, buckets.length),
-                    onKeyDown: (event) => moveFocusByKey(event, '.cs-distribution-cell'),
-                    'aria-label': `${tip.title} · ${tip.rows.map((row) => `${row.label} ${row.value}`).join(' · ')}`,
-                    ...hoverTipProps(hoverTip, tip.title, tip.rows, { anchorSelector: '.cs-distribution-fill', anchorEdge: 'top' }) },
-                    h('i', { className: 'cs-distribution-fill cs-reveal-y', 'aria-hidden': true }))
+                    style: chartStagger(index, buckets.length), ...interaction },
+                    h('span', { className: 'cs-distribution-visual', 'aria-hidden': true },
+                      h('i', { className: 'cs-distribution-fill cs-reveal-y' })))
                 })),
                 h('div', { className: 'cs-distribution-axis', 'aria-hidden': true },
                   [0, Math.floor((buckets.length - 1) / 2), buckets.length - 1].map((index) =>
@@ -7666,7 +7641,7 @@ window.__ModuleLoader__.load({
           'aria-label': `${bar.abbr} · ${label} ${value}`,
           tabIndex: hoverTip ? 0 : undefined,
           onKeyDown: (event) => moveFocusByKey(event, '.heat-month-bar'),
-          ...hoverTipProps(hoverTip, bar.abbr, [{ label, value }], { anchorSelector: '.cs-month-fill', anchorEdge: 'top' }),
+          ...hoverTipProps(hoverTip, bar.abbr, [{ label, value }], { anchorEdge: 'top' }),
         }, h('i', { className: 'cs-month-fill cs-reveal-y', 'aria-hidden': true }))
       }))
     }
@@ -11598,6 +11573,7 @@ window.__ModuleLoader__.load({
       .cs-ranking-row { display: grid; grid-template-columns: 23px minmax(65px, 1fr) minmax(45px, 1fr) auto; align-items: center; gap: 10px; font-size: 12px; min-height: 26px; }
       .cs-ranking-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
       .cs-ranking-bar { height: 8px; border-radius: 5px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
+      .cs-ranking-fill { display: block; height: 100%; border-radius: inherit; }
       .cs-ranking-bar i { display: block; height: 100%; background: var(--dsw-alias-brand-primary); border-radius: inherit; }
       .cs-page:is(.cs-palette-blue, .cs-palette-stone, .cs-palette-cyan):not(.cs-appearance-dark) .cs-ranking-bar i,
       .cs-page.cs-palette-coral .cs-ranking-bar i { background: var(--cs-chart-active); }
@@ -11631,12 +11607,14 @@ window.__ModuleLoader__.load({
       .cs-ranking-row:hover, .cs-composition-row:hover, .cs-composition-row.is-hot { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent); }
       .cs-composition.has-hot .cs-composition-row:not(.is-hot) { opacity: .45; }
 
-      /* 柱图：每个时段一条透明命中区，悬浮或键盘聚焦时两根柱整体放大。 */
-      .cs-bar-group { cursor: pointer; outline: none; }
-      .cs-bar-group .cs-bar-pair { transform-box: fill-box; transform-origin: center bottom; transition: transform 160ms ease, filter 160ms ease; }
-      .cs-bar-group.is-hot .cs-bar-pair { transform: scale(1.18, 1.04); filter: brightness(1.12); }
+      /* 命中区与浮层按放大后的柱形定位，只有绘制层播放过渡。 */
+      .cs-bar-group { --cs-bar-hover: scale(1.18, 1.04); cursor: pointer; outline: none; }
+      .cs-bar-group :is(.cs-bar-pair, .cs-bar-anchors) { transform-box: fill-box; transform-origin: center bottom; }
+      .cs-bar-group .cs-bar-pair { pointer-events: none; transition: transform 160ms ease, filter 160ms ease; }
+      .cs-bar-group .cs-bar-anchors, .cs-bar-group.is-hot .cs-bar-pair { transform: var(--cs-bar-hover); }
+      .cs-bar-group.is-hot .cs-bar-pair { filter: brightness(1.12); }
       .cs-bar-group:focus-visible .cs-bar-pair { filter: brightness(1.18); }
-      .cs-bar-hit { fill: transparent; pointer-events: all; }
+      .cs-bar-hit, .cs-bar-anchor { fill: transparent; pointer-events: all; }
       .cs-bar-group:focus-visible .cs-bar-hit { fill: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, transparent); }
 
       /* 圆环：扇区与右侧列表共享同一高亮状态。 */
@@ -11659,9 +11637,11 @@ window.__ModuleLoader__.load({
       .cs-hover-tip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; white-space: nowrap; }
       .cs-hover-tip-label { color: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 72%, transparent); }
       .cs-hover-tip-value { font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-weight: 600; }
+      .cs-hover-tip[data-anchor-edge] { animation-name: cs-tip-fade-in; }
       @keyframes cs-tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes cs-tip-fade-in { from { opacity: 0; } to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .cs-hover-tip { animation: none; transition: none; }
+        .cs-hover-tip, .cs-hover-tip[data-anchor-edge] { animation: none; transition: none; }
         .cs-bar-group .cs-bar-pair, .cs-donut-seg, .cs-composition-row { transition: none; }
       }
       /* 数据管理：导出与清空。按钮沿用卡片体系，危险操作单独着色。 */
@@ -11889,10 +11869,12 @@ window.__ModuleLoader__.load({
       .cs-distribution-strip { display: flex; gap: 4px; min-height: 42px; }
       .cs-distribution-cell {
         --cs-distribution-color: var(--cs-tone-faint);
-        position: relative; flex: 1 1 0; min-width: 0; border-radius: 4px; cursor: pointer;
-        transition: transform var(--cs-dur-tap) var(--cs-ease);
+        position: relative; flex: 1 1 0; min-width: 0; border-radius: 4px;
       }
-      .cs-distribution-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--cs-distribution-color); }
+      .cs-distribution-cell[tabindex] { cursor: pointer; }
+      .cs-distribution-visual, .cs-distribution-fill { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+      .cs-distribution-visual { transition: transform var(--cs-dur-tap) var(--cs-ease); }
+      .cs-distribution-fill { background: var(--cs-distribution-color); }
       .cs-distribution-cell.is-level-1 { --cs-distribution-color: var(--cs-heat-1); }
       .cs-distribution-cell.is-level-2 { --cs-distribution-color: var(--cs-heat-2); }
       .cs-distribution-cell.is-level-3 { --cs-distribution-color: var(--cs-heat-3); }
@@ -11900,10 +11882,11 @@ window.__ModuleLoader__.load({
       .cs-distribution-cell.is-level-5 { --cs-distribution-color: var(--cs-heat-5); }
       .cs-distribution-cell.is-future { --cs-distribution-color: transparent; }
       .cs-distribution-cell.is-future .cs-distribution-fill { border: 1px dashed var(--cs-line); }
-      .cs-distribution-cell:is(:hover, :focus-visible) { z-index: 1; transform: translateY(-2px) scale(1.12, 1.08); }
+      .cs-distribution-cell[tabindex]:is(:hover, :focus-visible) { z-index: 1; }
+      .cs-distribution-cell[tabindex]:is(:hover, :focus-visible) .cs-distribution-visual { transform: translateY(-2px) scale(1.12, 1.08); }
       .cs-distribution-cell:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
       @media (prefers-reduced-motion: reduce) {
-        .cs-distribution-cell:is(:hover, :focus-visible) { transform: none; }
+        .cs-distribution-cell[tabindex]:is(:hover, :focus-visible) .cs-distribution-visual { transform: none; }
       }
       .cs-distribution-axis, .cs-distribution-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--cs-ink-2); font-size: 11px; }
       .cs-distribution-summary { border-top: 1px solid var(--cs-line); padding-top: 14px; margin-top: auto; }
@@ -12300,12 +12283,9 @@ window.__ModuleLoader__.load({
       .cs-trend-focus .cs-chart svg { flex: 1 0 auto; height: clamp(144px, 26svh, 220px); }
       .cs-trend-focus > .cs-empty { flex: 1 0 auto; display: grid; place-items: center; }
       .cs-trend-focus .cs-focus-panel { margin-top: auto; }
-      .cs-trend-focus .cs-bar-group .cs-bar-pair { transition: transform 160ms ease, filter 160ms ease; }
-      .cs-trend-focus .cs-bar-group:hover .cs-bar-pair {
-        transform: scale(1.3, 1.06); filter: brightness(1.12);
-      }
-      .cs-trend-focus .cs-bar-group:focus-visible .cs-bar-pair {
-        transform: scale(1.3, 1.06); filter: brightness(1.12);
+      .cs-trend-focus .cs-bar-group { --cs-bar-hover: scale(1.3, 1.06); }
+      .cs-trend-focus .cs-bar-group:is(:hover, :focus-visible) .cs-bar-pair {
+        transform: var(--cs-bar-hover); filter: brightness(1.12);
       }
       /* 只动 opacity：首屏入场时保留 transform 会让页内 position:fixed 的浮层相对首屏定位。 */
       @keyframes cs-focus-in {
@@ -12348,6 +12328,7 @@ window.__ModuleLoader__.load({
         .cs-card-icon-btn, .cs-card-icon-btn::before, .cs-card-icon-btn .cs-detail-glyph
           { animation: none !important; transition: none !important; }
         .cs-trend-focus .cs-bar-group .cs-bar-pair { transition: none !important; }
+        .cs-page .cs-bar-group .cs-bar-anchors,
         .cs-page .cs-bar-group:is(.is-hot, :hover, :focus-visible) .cs-bar-pair { transform: none; }
       }
 
@@ -12567,7 +12548,7 @@ window.__ModuleLoader__.load({
         transition: height 200ms var(--cs-ease);
       }
       .heat-month-bar:focus-visible { outline: 2px solid var(--cs-focus); outline-offset: 2px; }
-      .cs-month-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--cs-heat-3); }
+      .cs-month-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--cs-heat-3); pointer-events: none; }
       /* 月度条沿用每日热力图的 0–5 级色阶：最高月用最深一级，最低有记录月用最浅一级。 */
       .heat-month-bar.is-level-0 .cs-month-fill { background: var(--cs-heat-0); }
       .heat-month-bar.is-level-1 .cs-month-fill { background: var(--cs-heat-1); }

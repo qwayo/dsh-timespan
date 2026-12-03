@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1200" height="494" viewBox="0 0 1200 494" role="img" aria-labelledby="struct-title struct-desc">
   <title id="struct-title">dsh-timespan Bundle 结构</title>
-  <desc id="struct-desc">包清单与加载补丁连接 DSH Host 和 Web Client 两个入口。Host 使用八个领域模块处理统计和计时，六个适配模块处理 RPC、回顾、命令与只读工具。Client 挂载侧栏、全局浮层、仪表盘与设置。仓库还包括测试、架构决策、双语元数据和 README 配图。</desc>
+  <desc id="struct-desc">包清单与加载补丁连接 DSH Host 和 Web Client 两个入口。Host 使用九个领域模块处理统计、计时和计划，六个适配模块处理 RPC、回顾、命令与 Agent 工具。Client 挂载侧栏、全局浮层、仪表盘与设置，并按需加载 client.plan.js 提供计划界面和提醒。仓库还包括测试、架构决策、双语元数据和 README 配图。</desc>
 
   <defs>
     <linearGradient id="timespan-accent" x2="0" y2="1">
@@ -60,7 +60,7 @@
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">client.js</text>
       <rect x="804" y="166" width="78" height="26" rx="13" fill="#e7f0fe" stroke="#b9cdf0" stroke-width="1.2"/>
       <text x="843" y="184" text-anchor="middle" font-size="13" fill="#1f4e94">Client 半</text>
-      <text x="648" y="220" font-size="18" fill="#42494e">侧栏 · 提醒浮窗 · 六个仪表盘视图</text>
+      <text x="648" y="220" font-size="18" fill="#42494e"><tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace">client.plan.js</tspan> · 按需加载计划界面与提醒</text>
     </g>
 
     <!-- 连接线：入口 → 模块层 -->

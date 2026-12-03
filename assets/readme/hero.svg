@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">dsh-timespan 记录并回顾 DSH 使用时长</title>
-  <desc id="hero-desc">记录在线、活跃与任务时长，提供独立的正计时、倒计时与按需生成的时间回顾。右侧以 TimeSpan 标识为基础示意三种时长的构成。</desc>
+  <title id="hero-title">dsh-timespan 时长统计与时间计划</title>
+  <desc id="hero-desc">记录 DSH 的在线、活跃与任务时长，提供手动计时、时间回顾与时间计划。右侧以 TimeSpan 标识为基础示意三种时长的构成。</desc>
 
   <defs>
     <linearGradient id="timespan-accent" x2="0" y2="1">
@@ -30,7 +30,7 @@
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">dsh-timespan</text>
 
     <text x="72" y="210" font-size="24" fill="#42494e"
-          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">记录 DSH 的在线、活跃与任务时长，数据只留在本机</text>
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">记录 DSH 使用时长，支持手动计时和时间计划</text>
 
     <!-- 元数据胶囊 -->
     <g id="meta-chips" font-size="15" fill="#42494e"

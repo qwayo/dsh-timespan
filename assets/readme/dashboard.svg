@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="zh-CN" width="1200" height="774" viewBox="0 0 1200 774" role="img" aria-labelledby="dash-title dash-desc">
   <title id="dash-title">TimeSpan 概览界面示意</title>
-  <desc id="dash-desc">晴空蓝浅色概览界面示意，使用示例数据。顶栏为概览、趋势、会话、回顾与设置，右侧是手动计时、外观与配色图标。统计卡显示今日在线、活跃与任务时长及本周、本月数据，其后有今日 24 小时趋势、任务时长构成、每日活跃热力图、工作区排行与最近会话。</desc>
+  <desc id="dash-desc">晴空蓝浅色概览界面示意，使用示例数据。顶栏为概览、趋势、会话、回顾、计划与设置，右侧是手动计时、外观与配色图标。统计卡显示今日在线、活跃与任务时长及本周、本月数据，其后有今日 24 小时趋势、任务时长构成、每日活跃热力图、工作区排行与最近会话。</desc>
 
   <defs>
     <style>
@@ -123,7 +123,8 @@
         <text x="482" y="47" class="muted">趋势</text>
         <text x="540" y="47" class="muted">会话</text>
         <text x="598" y="47" class="muted">回顾</text>
-        <text x="656" y="47" class="muted">设置</text>
+        <text x="656" y="47" class="muted">计划</text>
+        <text x="714" y="47" class="muted">设置</text>
       </g>
       <rect x="398" y="61" width="52" height="2" rx="1" fill="#133463"/>
       <circle cx="994" cy="42" r="7" fill="none" stroke="#79b3f9" opacity=".22"/>

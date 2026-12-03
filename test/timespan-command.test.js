@@ -5,8 +5,9 @@ import { registerTimespanCommand } from '../src/host/command.js'
 import { createMemoryDomain } from './helpers/memory-domain.js'
 
 async function setup() {
-  const initial = Date.UTC(2026, 10, 22, 10)
+  const initial = new Date(2026, 10, 22, 10).getTime()
   let now = initial
+  let invocations = 0
   const service = createDshTimespanDomain({
     domain: createMemoryDomain(),
     clock: { now: () => now, uptimeMs: () => now - initial },
@@ -24,6 +25,7 @@ async function setup() {
     }),
     run: (rawInput, id = 'real-session') => command.handler({
       agent: { session: { id, workspaceId: 'project' } },
+      commandId: `command-${++invocations}`,
       rawInput,
       signal: new AbortController().signal,
     }),
@@ -69,6 +71,40 @@ test('/timespan 共享手动计时的状态护栏，回顾只返回预选范围'
   assert.equal((await service.getTimer()).status, 'completed')
   assert.equal((await run(' review today')).kind, 'error')
   assert.equal((await run(' review')).text, '回顾范围为当前会话，请核对范围后生成。')
+})
+
+test('/timespan plan 以 Host 当地日期保存一次性安排，并支持每天和选定星期', async () => {
+  const { run, service } = await setup()
+  assert.match((await run(' plan')).text, /\/timespan plan add/)
+  assert.match((await run(' plan add today 14:00 15:00 "写周报 草稿"')).text, /2026-11-22 14:00–15:00 · 写周报 草稿/)
+  assert.match((await run(' plan add tomorrow 08:00 08:30 回顾')).text, /2026-11-23 08:00–08:30/)
+  assert.match((await run(' plan add daily 18:00 19:00 读书')).text, /每天 18:00–19:00/)
+  assert.match((await run(' plan add 1,3,5 19:30 20:00 练习')).text, /周一, 周三, 周五/)
+  for (const invalid of ['today 06:00 07:00 过期', 'daily 23:59 00:00 跨天', '2026-02-31 14:00 15:00 日期', '0 14:00 15:00 重复日']) {
+    assert.equal((await run(' plan add ' + invalid)).kind, 'error')
+  }
+  const { schedules } = service.getPlanSchedules()
+  assert.equal(schedules.length, 4)
+  assert.equal(schedules.find(({ title }) => title === '写周报 草稿').repeat, 'once')
+  assert.deepEqual(schedules.find(({ title }) => title === '读书').weekdays, [1, 2, 3, 4, 5, 6, 7])
+})
+
+test('/timespan plan 重叠时显示冲突，用户再带确认参数保存', async () => {
+  const { run, service } = await setup()
+  assert.equal((await run(' plan add today 14:00 15:00 写周报')).kind, 'success')
+  const conflict = await run(' plan add today 14:30 16:00 复盘')
+  assert.equal(conflict.kind, 'error')
+  assert.match(conflict.text, /14:00–15:00 · 写周报/)
+  assert.match(conflict.text, /--confirm-overlap/)
+  assert.match(conflict.text, /日期参数请用 2026-11-22/)
+  assert.deepEqual(service.getPlanToday().items.map(({ title }) => title), ['写周报'])
+  const confirmed = await run(' plan add --confirm-overlap 2026-11-22 14:30 16:00 复盘')
+  assert.equal(confirmed.kind, 'success')
+  assert.deepEqual(service.getPlanToday().items.map(({ title }) => title), ['写周报', '复盘'])
+
+  await service.setSettings({ language: 'en' })
+  assert.match((await run(' plan')).text, /<start HH:MM> <end HH:MM> <title>/)
+  assert.match((await run(' plan add daily 07:00 08:00 Reading')).text, /Schedule added · Daily/)
 })
 
 test('会话浮窗只投影当前实时任务，完成后回到空状态', async () => {

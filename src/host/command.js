@@ -6,6 +6,7 @@ import { queryTimespanStats } from './tool.js'
 const PERIOD = { today: 'day', week: 'week', month: 'month', all: 'day' }
 const DURATION_UNITS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }
 const TIMER_ACTIONS = { pause: 'pause', resume: 'resume', stop: 'complete' }
+const PLAN_USAGE = '/timespan plan add [--confirm-overlap] <today|tomorrow|YYYY-MM-DD|daily|1,3,5>'
 const STATS_OPTIONS = {
   from: { type: 'string' },
   to: { type: 'string' },
@@ -16,9 +17,9 @@ const STATS_OPTIONS = {
 
 const zh = {
   locale: 'zh-CN',
-  description: '查看时长、操作手动计时或打开本会话回顾',
+  description: '查看时长、操作手动计时、新增计划安排或打开本会话回顾',
   help: '/timespan stats [session|workspace|today|week|month|all]\n'
-    + '/timespan timer [start|25m|pause|resume|stop|status]\n/timespan review',
+    + '/timespan timer [start|25m|pause|resume|stop|status]\n/timespan review\n/timespan plan',
   statsHelp: '统计用法：/timespan stats [session|workspace] [today|week|month|all] '
     + '[--from YYYY-MM-DD] [--to YYYY-MM-DD] [--workspace 名称或ID] [--session 标题或ID] [--group-by workspace|session]',
   statsError: '无法查询此范围，请检查日期、分组和会话或工作区名称。重名时请使用 ID。',
@@ -34,10 +35,21 @@ const zh = {
   inProgress: '已有手动计时，请先结束当前计时。',
   changed: '计时状态已变化，请查看当前状态后重试。',
   timerError: '手动计时操作失败，请稍后重试。',
+  planHelp: PLAN_USAGE + ' <开始 HH:MM> <结束 HH:MM> <名称>\n数字表示重复的星期，周一为 1，周日为 7。',
+  planDaily: '每天',
+  planWeekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+  planAdded: '已新增安排',
+  planConflict: '待确认的安排',
+  planOverlaps: '时段与已有安排重叠',
+  planMore: '另有 {n} 项重叠',
+  planConfirm: '如确认保存，在 add 后加入 --confirm-overlap 再提交。',
+  planConfirmDate: '日期参数请用 {date}。',
+  planInvalid: '请核对安排名称、日期、重复日和起止时间。',
+  planError: '计划保存失败，请稍后重试。',
 }
 const en = {
   locale: 'en',
-  description: 'Check durations, control the manual timer, or open a session review',
+  description: 'Check durations, control the manual timer, add a plan schedule, or open a session review',
   help: zh.help,
   statsHelp: 'Usage: /timespan stats [session|workspace] [today|week|month|all] '
     + '[--from YYYY-MM-DD] [--to YYYY-MM-DD] [--workspace name-or-id] [--session title-or-id] [--group-by workspace|session]',
@@ -54,6 +66,18 @@ const en = {
   inProgress: 'Finish the current manual timer before starting a new one.',
   changed: 'The timer state changed. Check the current state and retry.',
   timerError: 'The timer operation failed. Try again.',
+  planHelp: PLAN_USAGE + ' <start HH:MM> <end HH:MM> <title>'
+    + '\nUse numbers for repeating weekdays. Monday is 1 and Sunday is 7.',
+  planDaily: 'Daily',
+  planWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  planAdded: 'Schedule added',
+  planConflict: 'Schedule awaiting confirmation',
+  planOverlaps: 'The time slot overlaps existing schedules',
+  planMore: '{n} more overlaps',
+  planConfirm: 'To save, add --confirm-overlap after add and submit again.',
+  planConfirmDate: 'Use {date} for the date argument.',
+  planInvalid: 'Check the title, date, repeating days and time range. A one-time schedule must start in the future.',
+  planError: 'The schedule could not be saved. Try again.',
 }
 
 function ok(text) { return { kind: 'success', text } }
@@ -71,8 +95,8 @@ export function registerTimespanCommand(ctx, service, { getWorkspaceId = () => n
   return ctx.commands.register({
     name: 'timespan',
     description: language().description,
-    input: { hint: 'stats | timer | review' },
-    async handler({ agent, rawInput, signal }) {
+    input: { hint: 'stats | timer | review | plan' },
+    async handler({ agent, rawInput, signal, commandId }) {
       signal?.throwIfAborted()
       const t = language()
       const parts = tokenize(rawInput)
@@ -85,12 +109,48 @@ export function registerTimespanCommand(ctx, service, { getWorkspaceId = () => n
         return runStats(service, t, args, agent?.session, getWorkspaceId)
       }
       if (verb === 'timer') return runTimer(service, t, args, signal)
+      if (verb === 'plan') return runPlan(service, t, args, commandId, signal)
       if (verb === 'review' && args.length === 0) {
         return agent?.session?.id ? ok(t.review) : failure(t.noSession)
       }
       return failure(t.help)
     },
   })
+}
+
+async function runPlan(service, t, args, commandId, signal) {
+  const [verb, ...fields] = args
+  if (verb === undefined) return ok(t.planHelp)
+  if (verb !== 'add') return failure(t.planHelp)
+  const confirmOverlap = fields[0] === '--confirm-overlap'
+  const [when, startTime, endTime, ...name] = confirmOverlap ? fields.slice(1) : fields
+  const title = name.join(' ').trim()
+  if (!title) return failure(t.planHelp)
+
+  let date, weekdays
+  if (when === 'daily') weekdays = [1, 2, 3, 4, 5, 6, 7]
+  else if (/^[1-7](?:,[1-7])*$/u.test(when)) weekdays = when.split(',').map(Number)
+  else if (when === 'today' || when === 'tomorrow' || /^\d{4}-\d{2}-\d{2}$/u.test(when)) date = when
+  else return failure(t.planHelp)
+
+  const requestId = commandId ? JSON.stringify(['timespan plan add', commandId]) : undefined
+  const describe = ({ date, weekdays, startTime, endTime, title }) => {
+    const day = date ?? (weekdays.length === 7 ? t.planDaily : weekdays.map((weekday) => t.planWeekdays[weekday - 1]).join(', '))
+    return `${day} ${startTime}–${endTime} · ${title}`
+  }
+  try {
+    const value = await service.createPlanSchedule({ title, startTime, endTime, date, weekdays, confirmOverlap, requestId }, signal)
+    if (value.status === 'created') return ok(`${t.planAdded} · ${describe(value.schedule)}`)
+    const lines = [`${t.planConflict} · ${describe(value.proposal)}`, t.planOverlaps, ...value.overlaps.slice(0, 3).map(describe)]
+    if (value.overlaps.length > 3) lines.push(t.planMore.replace('{n}', String(value.overlaps.length - 3)))
+    lines.push(t.planConfirm)
+    if (value.proposal.date) lines.push(t.planConfirmDate.replace('{date}', value.proposal.date))
+    return failure(lines.join('\n'))
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (error?.code === 'INVALID_INPUT') return failure(t.locale === 'zh-CN' ? error.message : t.planInvalid)
+    return failure(t.planError)
+  }
 }
 
 function runStats(service, t, args, session, getWorkspaceId) {
