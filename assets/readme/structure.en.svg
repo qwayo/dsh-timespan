@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1200" height="494" viewBox="0 0 1200 494" role="img" aria-labelledby="struct-title struct-desc">
   <title id="struct-title">dsh-timespan bundle structure</title>
-  <desc id="struct-desc">Package and loader manifests connect to the DSH Host and Web Client entries. The Host uses eight domain modules for statistics and timers and six adapters for RPC, reviews, commands and the read-only tool. The Client mounts the sidebar, overlay, dashboard and settings. Tests, decision records, locales and README art round out the repository.</desc>
+  <desc id="struct-desc">Package and loader manifests connect to the DSH Host and Web Client entries. The Host uses nine domain modules for stats, timers and plans and six adapters for RPC, reviews, commands and agent tools. The Client mounts the sidebar, overlay, dashboard and settings and loads client.plan.js on demand for the plan view and reminders. Tests, decision records, locales and README art round out the repository.</desc>
 
   <defs>
     <linearGradient id="timespan-accent" x2="0" y2="1">
@@ -60,7 +60,7 @@
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">client.js</text>
       <rect x="804" y="166" width="100" height="26" rx="13" fill="#e7f0fe" stroke="#b9cdf0" stroke-width="1.2"/>
       <text x="854" y="184" text-anchor="middle" font-size="13" fill="#1f4e94">Client half</text>
-      <text x="648" y="220" font-size="18" fill="#42494e">Sidebar · reminders · six dashboard views</text>
+      <text x="648" y="220" font-size="18" fill="#42494e"><tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace">client.plan.js</tspan> · Plans and reminders on demand</text>
     </g>
 
     <!-- Connector: entries -> module layer -->

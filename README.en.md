@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./assets/readme/hero.en.svg" width="100%" alt="dsh-timespan: local DSH time records, manual timing and on-demand time reviews">
+  <img src="./assets/readme/hero.en.svg" width="100%" alt="dsh-timespan records DSH online, active and task time, with manual timing, time reviews and planning">
 </p>
 
 <p align="center">
   <a href="./README.md">简体中文</a> · <kbd>English</kbd>
 </p>
 
-> **dsh-timespan** is a DSH plugin that records and shows your online, active and task time in DSH
+> **dsh-timespan** is a DSH plugin that records online, active and task time. You can also make plans from the dashboard or a conversation.
 
 ## Three kinds of time
 
@@ -29,6 +29,7 @@ Scope: there is no separate "idle time" metric, and task time is not part of act
 - Workspace → Sessions: workspaces are grouped by name and session count. Select a session row or title to preview its statistics on the right; use the separate Open session action to enter the host conversation. If opening fails, the statistics remain available and the session is highlighted. Choose today, last 3 days, last week, last 30 days or all time; all-time results are shown in batches.
 - The read-only agent tool `timespan_stats`: query by day, week, month or a custom date range in a conversation, using the same data as the dashboard
 - Use `/timespan` in a session to open the native command picker. `/timespan stats session` shows all-time results for this session. Use `stats today|week|month` for app-wide totals or `stats workspace` for the current workspace. `timer 25m` starts a countdown, and `timer start|pause|resume|stop|status` controls the shared manual timer. `review` opens the Review page with this session selected so you can check the scope before generating.
+- Tell the agent “Schedule reading from 19:00 to 20:00 every day” to create a schedule with `timespan_plan_add`. You can also run `/timespan plan add today 14:00 15:00 Write the weekly report` or `/timespan plan add daily 19:00 20:00 Read`. Run `/timespan plan` for date and weekday formats. If a time slot overlaps an existing schedule, you can confirm it before saving.
 - Settings brings statistics, the sidebar, appearance, number formats, timer alerts and the analysis model together. Changes save automatically. Hover over a section to reveal its help icon, then hover over the icon or focus it with the keyboard to read the details. Defaults are Chinese, system appearance, Sky Blue and compact durations such as `2h 48m`. The sidebar settings show one live preview that also updates when you select a number format. Open Data at the bottom for maintenance. Approximate records, backfill status and other page notices appear in the dashboard header. The plugin section in DSH Settings links to the GitHub project, issues and star prompt.
 - Export JSON / CSV, and import backups de-duplicated by ID. New exports use the `dsh-timespan-export` format; older `chronoscope-export` backups still import. Destructive actions such as clearing data ask for a second confirmation.
 - On first enable, task time is backfilled for existing historical sessions
@@ -42,7 +43,7 @@ Scope: there is no separate "idle time" metric, and task time is not part of act
 ## How it works
 
 <p align="center">
-  <img src="./assets/readme/architecture.en.svg" width="100%" alt="dsh-timespan architecture: the Host records heartbeats and session events, computes statistics and saves independent timing and reviews; the Client reports presence and provides the sidebar, six dashboard views, a floating timer, plan reminders and settings; on-demand reviews use a separately selected Provider and model">
+  <img src="./assets/readme/architecture.en.svg" width="100%" alt="dsh-timespan architecture. The Host records heartbeats and session events and handles stats, timers, reviews and plans. Session commands and agent tools can query stats and create plans. The Client reports presence and provides the sidebar, six dashboard views, a floating timer, plan reminders and settings. On-demand reviews use a separately selected Provider and model.">
 </p>
 
 dsh-timespan is split in two: the **Host** runs in the background alongside DSH, and the **Client** is what you see on the page. The page reports visibility and interactions and requests timing or analysis operations. The Host computes statistics and timer state and stores them locally. Manual AI analysis calls your selected Provider through DSH without changing the conversation's model.
@@ -121,7 +122,7 @@ Tests use `node:test` and need no external framework. The repo has no dependenci
 ## Project structure
 
 <p align="center">
-  <img src="./assets/readme/structure.en.svg" width="100%" alt="dsh-timespan bundle structure: package.json and cordis.patch.yml make up the bundle; index.js and client.js are the Host and Client halves; src/domain holds nine domain modules, src/host six adapter modules, and the Client half mounts four host page points; with test, docs/adr, locale and assets/readme alongside">
+  <img src="./assets/readme/structure.en.svg" width="100%" alt="dsh-timespan bundle structure. index.js and client.js are the Host and Client entries. client.plan.js loads the plan view and reminders on demand. The Host uses nine domain modules and six adapters, and the Client uses four host slots.">
 </p>
 
 <details>
@@ -160,7 +161,7 @@ dsh-timespan/
 │     ├─ analysis.js             # analysis lifecycle, cancellation and successful reports
 │     ├─ analysis-input.js       # scoped statistics, conversation evidence and coverage
 │     ├─ analysis-llm.js         # replayable requests, model calls and report validation
-│     └─ tool.js                 # timespan_stats agent tool
+│     └─ tool.js                 # Agent tools for stats and planning
 ├─ test/                         # Node built-in test runner tests
 ├─ docs/adr/                     # architecture decision records
 └─ .scratch/                     # archived tickets, not shipped with the plugin
@@ -170,13 +171,13 @@ Core files:
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Host entry: opens the `chrono_scope` v1 storage domain (legacy key, kept compatible), registers the 30-second heartbeat, the `session/event` listener, the in-package RPC and the `timespan_stats` tool |
+| `index.js` | Opens the `chrono_scope` v1 storage domain under its legacy key and registers the 30-second heartbeat, the `session/event` listener, the in-package RPC and the agent tools |
 | `client.js` | Client entry: the `sidebar.panellist` sidebar entry, the `shell.overlay` presence heartbeat, the `main` dashboard and the `settings.section` settings page |
 | `client.plan.js` | Plan page and reminder overlay, sharing dashboard styles and Host RPC |
 | `src/domain/dsh-timespan-domain.js` | Automatic statistics: online/active/task intervals, the four-part breakdown, attribution, union/sum, queries and data operations; also coordinates independent timer state |
 | `src/host/rpc.js` | The private channel between Client and Host: `presence`, `queryStats`, `queryDailySeries`, `getSettings`, `setSettings`, `resetSettings`, `exportData`, `importData`, `clearData`, `getBackfillStatus`, `markBackfillRead`, `retryBackfill`, `getTimer`, `getRunningTask`, `controlTimer`, `claimTimerNotification`, `getAnalysisModels`, `getAnalysisState`, `generateAnalysis`, `cancelAnalysis`, `getPlanToday`, `getPlanSchedules`, `getPlanReport`, `checkPlanOverlap`, `changePlan`, `claimPlanReminders` |
-| `src/host/tool.js` | Turns `timespan_stats` arguments into a `queryStats` query; it never computes a second set of numbers |
-| `src/host/command.js` | Registers `/timespan`, reuses stats and manual timing, and returns results to the DSH session |
+| `src/host/tool.js` | Queries statistics with `timespan_stats` and creates schedules with `timespan_plan_add` |
+| `src/host/command.js` | Registers the stats, manual timer, plan and session review actions for `/timespan` |
 | `package.json` | Declares the package name, version, `exports` and the published file list; `dsh.bundle.patch` points at `cordis.patch.yml` and `dsh.client` declares how the Web client loads it |
 
 </details>

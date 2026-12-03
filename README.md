@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="dsh-timespan：本机记录 DSH 的在线、活跃与任务时长，支持手动计时和按需时间回顾">
+  <img src="./assets/readme/hero.svg" width="100%" alt="dsh-timespan 记录 DSH 的在线、活跃与任务时长，支持手动计时、时间回顾和时间计划">
 </p>
 
 <p align="center">
   <kbd>简体中文</kbd> · <a href="./README.en.md">English</a>
 </p>
 
-> **dsh-timespan** 是一个 DSH 插件，记录并展示你在 DSH 里的在线、活跃和任务时长
+> **dsh-timespan** 是一个 DSH 插件，记录在线、活跃和任务时长，也可以在仪表盘或会话里安排接下来的时间。
 
 ## 三种时长
 
@@ -29,6 +29,7 @@
 - 工作区 → 会话：工作区按名称与会话数分组，点击会话行或标题后在右侧查看统计预览；右侧的「打开会话」才进入宿主会话页面，打开失败时保留统计并定位会话。统计范围可选今天、近 3 天、最近一周、近 30 天或全部，选全部时分批显示。
 - Agent 只读工具 `timespan_stats`：在对话里按日/周/月或自定义日期查询，数据与仪表盘同源
 - 会话命令 `/timespan` 打开原生操作菜单。`/timespan stats session` 查询本会话累计，`stats today|week|month` 查询应用级时长，`stats workspace` 查询当前工作区。`timer 25m` 开始倒计时，`timer start|pause|resume|stop|status` 控制共享的手动计时。`review` 打开回顾并预选当前会话，确认范围后可生成。
+- 在会话里对 Agent 说「每天 19:00 到 20:00 安排读书」，Agent 通过 `timespan_plan_add` 创建安排。也可以执行 `/timespan plan add today 14:00 15:00 写周报` 或 `/timespan plan add daily 19:00 20:00 读书`。运行 `/timespan plan` 查看日期和重复日的写法。时段重叠时，确认后即可保存。
 - 设置在同一页展示统计、侧栏、外观、数字格式、计时提醒和分析模型。常用设置即改即存。鼠标移入模块会显示说明图标，悬停在图标上或用键盘聚焦即可查看说明。默认中文、跟随系统外观、晴空蓝及紧凑时长格式（如 `2h 48m`）。实时预览集中在侧栏设置，选数字格式也会更新同一处预览。低频维护收在底部的「数据管理」。近似记录、回填状态等页面提示位于仪表盘顶栏。DSH 设置中的插件模块保留 GitHub 项目页、Issue 与 Star 入口。
 - 支持导出 JSON / CSV，导入备份时按 ID 去重。新格式是 `dsh-timespan-export`，旧的 `chronoscope-export` 备份也能导入。清空数据等破坏性操作会二次确认。
 - 首次启用时，自动回填已有历史会话的任务时长
@@ -42,7 +43,7 @@
 ## 运行机制
 
 <p align="center">
-  <img src="./assets/readme/architecture.svg" width="100%" alt="dsh-timespan 运行机制：Host 记录在线心跳和会话事件，统一计算统计并保存独立计时与回顾；Client 上报在场状态，提供侧栏、六页仪表盘、悬浮计时、计划提醒和设置；按需回顾使用单独配置的 Provider 与模型">
+  <img src="./assets/readme/architecture.svg" width="100%" alt="dsh-timespan 运行机制。Host 记录在线心跳和会话事件，处理统计、计时、回顾与计划。会话命令与 Agent 工具可查询统计和创建计划。Client 上报在场状态，提供侧栏、六个仪表盘视图、悬浮计时、计划提醒和设置。按需回顾使用单独配置的 Provider 与模型。">
 </p>
 
 dsh-timespan 分成两半：**Host** 是随 DSH 一起运行的后台，**Client** 是你在页面上看到的部分。页面负责上报可见性与操作，并发起计时和分析请求。统计口径与计时状态由后台统一处理，保存到本机；手动 AI 分析通过宿主调用你选择的 Provider，不改变当前会话的模型。
@@ -121,7 +122,7 @@ npm run audit    # 质量门禁：bundle 清单、身份字符串、双语 READM
 ## 项目结构
 
 <p align="center">
-  <img src="./assets/readme/structure.svg" width="100%" alt="dsh-timespan bundle 结构树：package.json 与 cordis.patch.yml 组成 bundle；index.js 与 client.js 分为 Host、Client 两半；src/domain 领域层九个模块、src/host 适配层六个模块，Client 半挂载宿主四个页面点位；配套 test、docs/adr、locale 与 assets/readme">
+  <img src="./assets/readme/structure.svg" width="100%" alt="dsh-timespan bundle 结构树。index.js 和 client.js 分别为 Host 与 Client 的入口，client.plan.js 按需加载计划界面和提醒。Host 使用九个领域模块和六个适配模块，Client 使用四个宿主挂载点。">
 </p>
 
 <details>
@@ -160,7 +161,7 @@ dsh-timespan/
 │     ├─ analysis.js             # 分析生命周期、取消与成功报告保存
 │     ├─ analysis-input.js       # 同期统计与会话材料、来源及覆盖范围
 │     ├─ analysis-llm.js         # 请求持久化重放、模型调用与报告校验
-│     └─ tool.js                 # timespan_stats Agent 工具
+│     └─ tool.js                 # Agent 统计与计划工具
 ├─ test/                         # Node 内置 test runner 测试
 ├─ docs/adr/                     # 架构决策记录
 └─ .scratch/                     # 历史票证存档，不随插件发布
@@ -170,13 +171,13 @@ dsh-timespan/
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.js` | Host 侧入口：打开 `chrono_scope` v1 存储域（历史键，保持兼容），注册 30 秒心跳、`session/event` 监听、包内 RPC 与 `timespan_stats` 工具 |
+| `index.js` | Host 侧入口，打开 `chrono_scope` v1 存储域（历史键，保持兼容），注册 30 秒心跳、`session/event` 监听、包内 RPC 与 Agent 工具 |
 | `client.js` | Client 侧入口：`sidebar.panellist` 侧栏入口、`shell.overlay` presence 心跳、`main` 仪表盘、`settings.section` 设置页 |
 | `client.plan.js` | 计划页和提醒浮窗，复用仪表盘样式与 Host RPC |
 | `src/domain/dsh-timespan-domain.js` | 自动统计核心：在线/活跃/任务区间、任务四段构成、归属、并集/求和、查询与数据操作，并协调独立计时状态 |
 | `src/host/rpc.js` | Client 与 Host 的私有通道：`presence`、`queryStats`、`queryDailySeries`、`getSettings`、`setSettings`、`resetSettings`、`exportData`、`importData`、`clearData`、`getBackfillStatus`、`markBackfillRead`、`retryBackfill`、`getTimer`、`getRunningTask`、`controlTimer`、`claimTimerNotification`、`getAnalysisModels`、`getAnalysisState`、`generateAnalysis`、`cancelAnalysis`、`getPlanToday`、`getPlanSchedules`、`getPlanReport`、`checkPlanOverlap`、`changePlan`、`claimPlanReminders` |
-| `src/host/tool.js` | 把 `timespan_stats` 参数转为 `queryStats` 查询，不另算一套数字 |
-| `src/host/command.js` | 注册 `/timespan`，复用统计查询与手动计时，返回 DSH 会话命令结果 |
+| `src/host/tool.js` | 通过 `timespan_stats` 查询统计，通过 `timespan_plan_add` 创建计划安排 |
+| `src/host/command.js` | 注册 `/timespan` 的会话命令，调用统计、手动计时和计划操作，并提供本会话回顾入口 |
 | `package.json` | 声明包名、版本、`exports`、发布文件列表；`dsh.bundle.patch` 指向 `cordis.patch.yml`，`dsh.client` 声明 Web 客户端加载方式 |
 
 </details>

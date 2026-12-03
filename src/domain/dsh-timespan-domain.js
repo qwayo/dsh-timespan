@@ -31,7 +31,7 @@ import {
   restoreManualTimerHistory,
   settleManualTimer,
 } from './manual-timer.js'
-import { emptyTimePlan, parseTimePlan, mergeTimePlans, getPlanToday, getPlanSchedules, getPlanReport, checkPlanOverlap, applyTimePlanAction, claimPlanReminders } from './time-plan.js'
+import { emptyTimePlan, parseTimePlan, mergeTimePlans, getPlanToday, getPlanSchedules, getPlanReport, checkPlanOverlap, applyTimePlanAction, addTimePlanSchedule, claimPlanReminders } from './time-plan.js'
 import { DEFAULT_SETTINGS, mergeSettings, normalizeSettings, settingsToIdleMs } from './settings.js'
 import {
   buildCsvExport,
@@ -213,15 +213,28 @@ export function createDshTimespanDomain({ domain, clock }) {
   function planReport(input) { return getPlanReport(currentPlan(), input, now(), currentSettings().weekStartsOn) }
   function planOverlap(input) { return checkPlanOverlap(currentPlan(), input, now()) }
 
-  async function changePlan(input) {
+  function writePlan(change, signal) {
     return withWriteLock(async () => {
+      signal?.throwIfAborted()
       const at = now()
       const meta = readMeta()
       const current = parseTimePlan(meta.timePlan)
-      const next = applyTimePlanAction(current, input, at, () => createRecordId('plan', at))
+      const { next = current, result } = change(current, at, () => createRecordId('plan', at))
+      signal?.throwIfAborted()
       if (next !== current) await domain.global.set({ ...meta, timePlan: next })
-      return { today: getPlanToday(next, at), schedules: getPlanSchedules(next, at) }
+      return result
     })
+  }
+
+  function changePlan(input) {
+    return writePlan((current, at, newId) => {
+      const next = applyTimePlanAction(current, input, at, newId)
+      return { next, result: { today: getPlanToday(next, at), schedules: getPlanSchedules(next, at) } }
+    })
+  }
+
+  function createPlanSchedule(input, signal) {
+    return writePlan((current, at, newId) => addTimePlanSchedule(current, input, at, newId), signal)
   }
 
   async function claimReminders() {
@@ -2160,6 +2173,7 @@ export function createDshTimespanDomain({ domain, clock }) {
     getPlanReport: planReport,
     checkPlanOverlap: planOverlap,
     changePlan,
+    createPlanSchedule,
     claimPlanReminders: claimReminders,
     getTimer,
     getRunningTask,

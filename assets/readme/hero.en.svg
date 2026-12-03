@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">dsh-timespan for DSH time tracking and review</title>
-  <desc id="hero-desc">Tracks online, active and task time, with a separate stopwatch and countdown and on-demand time reviews. The three-segment illustration is based on the TimeSpan icon.</desc>
+  <title id="hero-title">dsh-timespan for DSH time tracking and planning</title>
+  <desc id="hero-desc">Tracks DSH online, active and task time, with manual timing, time reviews and planning. The three-segment illustration is based on the TimeSpan icon.</desc>
 
   <defs>
     <linearGradient id="timespan-accent" x2="0" y2="1">
@@ -30,7 +30,7 @@
           font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">dsh-timespan</text>
 
     <text x="72" y="210" font-size="24" fill="#42494e"
-          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">Track DSH online, active and task time — data stays local</text>
+          font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">Track DSH time, run timers and make plans</text>
 
     <!-- Metadata chips -->
     <g id="meta-chips" font-size="15" fill="#42494e"

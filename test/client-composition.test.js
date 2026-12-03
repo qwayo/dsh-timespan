@@ -877,7 +877,7 @@ test('客户端 Slash 菜单随计时状态更新，回执覆盖已有消息的�
   const options = menu.ui.options(session, new AbortController().signal)
   host.take('getTimer').success(clientTimerView('paused'))
   const rows = Array.from(await options, (row) => row.id)
-  assert.deepEqual(rows, ['stats session', 'stats today', 'timer resume', 'timer stop', 'review'])
+  assert.deepEqual(rows, ['stats session', 'stats today', 'timer resume', 'timer stop', 'plan', 'review'])
   await menu.ui.onSelect({ id: 'timer stop' }, session)
   assert.deepEqual(submissions, [{ sessionId: 'suite-session', line: '/timespan timer stop' }])
   assert.equal(synchronized, 1)
@@ -1922,7 +1922,7 @@ function fakeEvent(rect = { left: 100, top: 80, width: 24, height: 100, right: 1
   }
 }
 
-test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃与任务', async () => {
+test('客户端：柱图有数据的时段可聚焦并浮出活跃与任务', async () => {
   const { renderTrendChart, barOutline, ChartReveal, React } = await loadClientFunctions()
   const labels = { activeLabel: '活跃', taskLabel: '任务' }
   const t = (key) => labels[key] ?? key
@@ -1939,6 +1939,14 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
   assert.equal(groups.length, 2)
   const bars = allOf(chart, byClass('cs-bar'))
   assert.equal(bars.length, 3, '零值不画柱')
+  const anchors = allOf(chart, byClass('cs-bar-anchor'))
+  assert.equal(anchors.length, bars.length, '每根可见柱都有独立的静态命中区')
+  assert.deepEqual(
+    anchors.map(({ props }) => [Math.round(props.x * 100) / 100, props.y + props.height, props.width]),
+    bars.map(({ props }) => [props['data-bar-x'], 137, props['data-bar-width']]),
+    '命中区与绘制层共用柱顶、柱宽和基线',
+  )
+  assert.equal(allOf(findByClass(chart, 'cs-bar-pair'), byClass('cs-bar-anchor')).length, 0, '命中区独立于柱形动画层')
   const reveal = React.render(ChartReveal, { className: 'cs-chart' })
   assert.equal(reveal.props['data-chart-settled'], undefined, '图表不永久关闭入场动画')
   assert.match(reveal.props['data-chart-reveal'], /^(visible|pending)$/)
@@ -1978,8 +1986,7 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
   const pair = { name: 'pair' }
   const short = { name: 'short' }
   const tall = { name: 'tall' }
-  const hit = { name: 'hit' }
-  const group = { querySelector: (selector) => selector === '.cs-bar-pair' ? pair : hit }
+  const group = { querySelector: (selector) => selector === '.cs-bar-anchors' ? pair : null }
   groups[0].props.onFocus({ currentTarget: group })
   assert.equal(events[0].anchor, pair, '键盘聚焦时用可见柱对定位')
   assert.equal(events[0].tip.anchorEdge, 'top')
@@ -1991,16 +1998,18 @@ test('客户端：柱图每个时段分组有可聚焦命中区并浮出活跃�
 
   groups[0].props.onKeyDown({ key: 'Enter', currentTarget: { getBoundingClientRect: () => ({}) }, preventDefault() {} })
   assert.equal(events.length, 2, 'Enter 同样触发浮层')
-  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: () => tall } })
-  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: () => short } })
+  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: (selector) => selector === '.cs-bar-anchor' ? tall : null } })
+  groups[0].props.onMouseOver({ currentTarget: group, target: { closest: (selector) => selector === '.cs-bar-anchor' ? short : null } })
   assert.equal(events[2].anchor, tall)
   assert.equal(events[3].anchor, short, '同一时段中矮柱独立定位')
-  const empty = renderTrendChart([{ ...trend[0], activeMs: 0, taskMs: 0 }], 'day', t, false, null, {
-    onHover: (tip, event, anchor) => events.push({ tip, event, anchor }),
-  })
-  findByClass(empty, 'cs-bar-group').props.onFocus({ currentTarget: group })
-  assert.equal(events[4].anchor, hit)
-  assert.equal(events[4].tip.anchorEdge, 'bottom', '零值按基线定位')
+  const withoutData = [
+    { ...trend[0], activeMs: 0, taskMs: 0 },
+    { ...trend[1], activeMs: 0, taskMs: 0, future: true },
+  ]
+  const empty = renderTrendChart(withoutData, 'day', t, false, null, { onHover() {}, showFuture: true })
+  assert.equal(allOf(empty, byClass('cs-bar-hit')).length, 0, '空时段与未来时段没有浮层命中区')
+  assert.equal(allOf(empty, (node) => node.props.tabIndex === 0).length, 0, '键盘跳过空时段')
+  assert.ok(findByClass(empty, 'cs-axis-future'), '未来时段仍保留横轴标记')
 
   const focused = []
   const fakeGroups = [{ focus() { focused.push(0) } }, { focus() { focused.push(1) } }]
@@ -2106,7 +2115,7 @@ test('客户端：统一浮层按视口夹取位置并渲染标题与数值', as
   assert.match(textOf(rendered), /09:00 活跃 1:00:00 任务 0:30:00/)
 })
 
-test('客户端：柱图浮层使用当前柱顶，滚动后重新计算位置', async () => {
+test('客户端：柱图浮层在动效结束时保持位置，滚动后重新计算', async () => {
   const listeners = new Map()
   const { HoverTip, React } = await loadClientFunctions({
     innerWidth: 820, innerHeight: 620,
@@ -2123,6 +2132,11 @@ test('客户端：柱图浮层使用当前柱顶，滚动后重新计算位置',
   assert.equal(tree.props.style.top, '367px')
 
   rect = { ...rect, top: 29, bottom: 79 }
+  const motion = { target: { contains: (target) => target === anchor } }
+  listeners.get('transitionend')?.(motion)
+  listeners.get('animationend')?.(motion)
+  assert.equal(React.render(HoverTip, { tip }).props.style.top, '367px', '图表动效结束不重新放置浮层')
+
   listeners.get('scroll')()
   tree = React.render(HoverTip, { tip })
   assert.equal(tree.props['data-placement'], 'bottom', '上方空间不足时仍紧贴柱顶')
@@ -2818,7 +2832,7 @@ test('客户端：排行与子代理说明收进统一浮层，会话行不再�
   const hoverTip = { tip: null, show: (content) => shown.push(content), hide: () => {} }
   const filledBar = { getBoundingClientRect: () => ({ left: 2, top: 3, right: 8, bottom: 7, width: 6, height: 4 }) }
   const event = { currentTarget: {
-    querySelector: (selector) => selector === '.cs-ranking-bar i' ? filledBar : null,
+    querySelector: (selector) => selector === '.cs-ranking-fill' ? filledBar : null,
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }),
   } }
   const ranking = renderWorkspaceRanking({ workspaces: [
@@ -2828,6 +2842,7 @@ test('客户端：排行与子代理说明收进统一浮层，会话行不再�
   assert.ok(rankRow, '排行行存在')
   assert.equal(rankRow.children.length, 4, '排行行只保留名次、名称、进度条与时长四列')
   assert.equal(rankRow.props.title, undefined, '排行行不再使用原生 title')
+  assert.equal(findByClass(rankRow, 'cs-ranking-fill').props.style.width, '60%', '横条端点使用完整占比定位')
   rankRow.props.onMouseEnter(event)
   assert.equal(shown.at(-1)?.title, '工作区甲', '浮层标题为工作区名')
   assert.equal(shown.at(-1)?.rows.length, 2, '浮层带任务时长与占比两行')
@@ -3878,6 +3893,37 @@ test('客户端：视图退出短于进入，减少动效直接到位', async ()
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cs-view/)
 })
 
+test('新增计划的快捷日期共用滑动底板，点击立即更新日期', async () => {
+  const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
+  const React = createTestReact()
+  const SelectionGroup = () => null
+  let PlanDateField
+  const window = { __ModuleLoader__: { load({ factory }) {
+    ;({ PlanDateField } = factory(() => React).createPlanUi({ SelectionGroup }))
+  } } }
+  vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanDateField }'), { window })
+  const today = '2026-12-31'
+  const tomorrow = '2027-01-01'
+  let value = today
+  function render() {
+    return React.render(PlanDateField, { value, today, t: (key) => key, change: (next) => { value = next } })
+  }
+  const initial = render()
+  const group = findByClass(initial, 'cs-plan-date-presets')
+  assert.equal(group.type, SelectionGroup, '复用计划页签的底板动效')
+  assert.equal(group.props.snapValue, null, '从自选日期选回快捷日期时直接放置底板')
+  assert.equal(group.props.value, today)
+  const buttons = allOf(group, (node) => node.type === 'button')
+  assert.deepEqual(buttons.map((node) => node.props['aria-pressed']), [true, false])
+  buttons[1].props.onClick()
+  assert.equal(value, tomorrow, '日期在点击时写入草稿')
+  const next = render()
+  assert.equal(allOf(next, (node) => node.type === 'input')[0].props.value, tomorrow)
+  assert.equal(findByClass(next, 'cs-plan-date-presets').props.value, tomorrow)
+  value = '2027-01-02'
+  assert.equal(findByClass(render(), 'cs-plan-date-presets').props.value, null, '自选日期没有选中底板')
+})
+
 test('计划报告切换期间保留已显示的日期和内容，忽略较早选择的晚到响应', async () => {
   const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
   const React = createTestReact()
@@ -3890,7 +3936,7 @@ test('计划报告切换期间保留已显示的日期和内容，忽略较早�
   vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanReport }'), { window })
   const render = () => {
     const tree = React.render(PlanReport, {
-      state: { today: { date: '2026-12-01', now: 1 } }, t: (key) => key, locale: 'en-US',
+      state: { today: { date: '2026-12-01', now: 1 }, revision: 0 }, t: (key) => key, locale: 'en-US',
     })
     React.flushEffects()
     return tree
@@ -3936,6 +3982,109 @@ test('计划报告切换期间保留已显示的日期和内容，忽略较早�
   choose(selected, 'week')
   assert.equal(range(render()), weekRange, '已读过的本周立即可用')
   React.unmount()
+})
+
+for (const completed of [true, false]) {
+  test(`同日${completed ? '勾选' : '撤销'}事项后，预取的月报等待新数据再切换周期、范围和完成数`, async (t) => {
+    const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
+    const React = createTestReact()
+    const date = '2026-12-01'
+    const requests = []
+    const call = async (method, target) => {
+      if (method === 'changePlan') {
+        const status = target.completed ? 'completed' : 'upcoming'
+        return { today: { date, now: target.now, nextCheckAt: 100, items: [{ scheduleId: 'sample', date, status }] },
+          schedules: { now: target.now, schedules: target.completed ? [] : [{ id: 'sample' }] } }
+      }
+      assert.equal(method, 'getPlanReport')
+      return new Promise((resolve) => requests.push({ period: target.period, resolve }))
+    }
+    let PlanReport, client
+    const window = { __ModuleLoader__: { load({ factory }) {
+      ;({ PlanReport, client } = factory(() => React).createPlanUi({ call, SelectionGroup: 'selection' }))
+    } } }
+    vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanReport, client }'), { window, clearTimeout })
+    t.after(() => React.unmount())
+    const render = () => {
+      const tree = React.render(PlanReport, { state: client.snapshot(), t: (key) => key, locale: 'en-US' })
+      React.flushEffects()
+      return tree
+    }
+    const apply = (now, checked) => client.change({ action: 'setCompleted', scheduleId: 'sample', date, now, completed: checked })
+    const report = (period, checked) => ({
+      period, offset: 0, fromDate: period === 'week' ? '2026-11-30' : '2026-12-01', toDate: period === 'week' ? '2026-12-06' : '2026-12-31',
+      items: [{ status: checked ? 'completed' : 'upcoming' }], days: [], totals: { completed: Number(checked) }, completionRate: null,
+    })
+    const read = (tree) => [
+      textOf(findAll(tree, (node) => node.props['aria-pressed'] === true)[0]),
+      textOf(findByClass(tree, 'cs-plan-range-date')),
+      textOf(findAll(findByClass(tree, 'is-completed'), (node) => node.type === 'dd')[0]),
+    ]
+    const choose = (tree, period) => findAll(tree, (node) => node.type === 'button' && textOf(node) === period)[0].props.onClick()
+    const settle = () => new Promise(setImmediate)
+    await apply(1, !completed)
+    render()
+    requests[0].resolve(report('week', !completed))
+    await settle()
+    requests[1].resolve(report('month', !completed))
+    await settle()
+    const baseline = render()
+    const weekRange = read(baseline)[1]
+    choose(baseline, 'month')
+    assert.equal(read(render())[0], 'month', '变更前已预取的月报可直接使用')
+    const oldMonth = requests.at(-1)
+    choose(render(), 'week')
+    render()
+
+    await apply(2, completed)
+    assert.equal(client.snapshot().today.items[0].status, completed ? 'completed' : 'upcoming')
+    assert.equal(client.snapshot().schedules.schedules.length, completed ? 0 : 1)
+    render()
+    assert.equal(requests.at(-1).period, 'week')
+    requests.at(-1).resolve(report('week', completed))
+    await settle()
+    const week = render()
+    const shownWeek = ['week', weekRange, String(Number(completed))]
+    assert.deepEqual(read(week), shownWeek)
+    choose(week, 'month')
+    const waiting = render()
+    assert.deepEqual(read(waiting), shownWeek, '新月报返回前，保留同一份周报和日期范围')
+    assert.equal(findByClass(waiting, 'cs-plan-report-controls').props['data-pending'], true)
+    oldMonth.resolve(report('month', !completed))
+    await settle()
+    assert.deepEqual(read(render()), shownWeek, '旧请求晚到仍保持周报')
+
+    assert.equal(requests.at(-1).period, 'month')
+    requests.at(-1).resolve(report('month', completed))
+    await settle()
+    const [period, range, count] = read(render())
+    assert.equal(period, 'month')
+    assert.match(range, /Dec 31/u)
+    assert.equal(count, String(Number(completed)))
+  })
+}
+
+test('安排列表保留成功写入时的快照，忽略同一时刻发出的旧读取', async () => {
+  const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
+  let createPlanClient
+  const window = { __ModuleLoader__: { load({ factory }) {
+    ;({ createPlanClient } = factory(() => createTestReact()))
+  } } }
+  vm.runInNewContext(source.replace('return { createPlanUi }', 'return { createPlanClient }'), { window, clearTimeout })
+  const today = { date: '2026-12-01', now: 1, nextCheckAt: 100, items: [] }
+  const committed = { now: today.now, schedules: [{ id: 'new' }] }
+  let respond
+  const client = createPlanClient({ call(method) {
+    if (method === 'changePlan') return Promise.resolve({ today, schedules: committed })
+    assert.equal(method, 'getPlanSchedules')
+    return new Promise((resolve) => { respond = resolve })
+  } })
+  const oldRead = client.readSchedules(client.snapshot().revision)
+  await client.change({ action: 'save' })
+  assert.equal(client.snapshot().schedules, committed)
+  respond({ now: today.now, schedules: [{ id: 'old' }] })
+  await oldRead
+  assert.equal(client.snapshot().schedules, committed)
 })
 
 test('计划提醒只在界面可见时认领，刷新保留计数，手动隐藏和跨午夜会清除浮窗', async () => {
@@ -5426,6 +5575,61 @@ test('客户端：热力图全范围复用 Host summary，过滤范围仍按 sco
   assert.doesNotMatch(filteredSummary, /24:00:00/, '过滤范围不复用整段 Host summary')
 })
 
+for (const method of ['queryStats', 'queryDailySeries']) {
+  test(`客户端统计 ${method}：轮询与显式刷新交错时忽略同范围的旧成功和旧失败`, async (t) => {
+    const requests = []
+    let poll
+    const { React, useDashboard, useDailySeries } = await loadClientFunctions({}, {
+      setInterval: (callback) => { poll = callback; return 1 }, clearInterval() {},
+    })
+    const ctx = { get: () => ({ rpc: { call(_path, _channel, request) {
+      assert.equal(request.method, method)
+      return new Promise((resolve) => requests.push(resolve))
+    } } }) }
+    const range = { from: 1000, to: 2000 }
+    let nonce = 0
+    const dashboard = method === 'queryStats'
+    const render = () => {
+      const state = React.render(() => dashboard
+        ? useDashboard(ctx, 'day', 10000, nonce)
+        : useDailySeries(ctx, range, 10000, nonce))
+      React.flushEffects()
+      return state
+    }
+    const value = (activeMs) => ({ activeMs, range, days: [{ dateKey: '2026-11-16', activeMs }] })
+    const assertReady = () => {
+      const state = render()
+      assert.equal(state.status, 'ready')
+      assert.equal(dashboard ? state.data.activeMs : state.data.days[0].activeMs, 200)
+    }
+    t.after(() => React.unmount())
+    render()
+    poll()
+    nonce++
+    render()
+    assert.equal(requests.length, 3)
+    requests[2]({ ok: true, value: value(200) })
+    await new Promise(setImmediate)
+    assertReady()
+    requests[1]({ ok: true, value: value(100) })
+    await new Promise(setImmediate)
+    const lateSuccess = render()
+    requests[0]({ ok: false })
+    await new Promise(setImmediate)
+    const lateFailure = render()
+    assert.deepEqual(
+      [dashboard ? lateSuccess.data.activeMs : lateSuccess.data.days[0].activeMs, lateFailure.status],
+      [200, 'ready'],
+    )
+    assertReady()
+    poll()
+    React.unmount()
+    requests[3]({ ok: true, value: value(300) })
+    await new Promise(setImmediate)
+    assert.equal(render().data, null, '卸载后，同范围旧请求也不能写入新挂载')
+  })
+}
+
 test('客户端热力图：离开后返回同一范围保留已显示数据，刷新失败也不闪回空态', async (t) => {
   const requests = []
   const { React, useDailySeries } = await loadClientFunctions({}, { setInterval: () => 1, clearInterval() {} })
@@ -5911,7 +6115,7 @@ test('客户端：条状图首屏独立成页，按可用高度重排并给出�
   const baseline = Math.max(...gridLines.map((node) => node.props.y1))
   const topGrid = Math.min(...gridLines.map((node) => node.props.y1))
   assert.equal(baseline - tallest, topGrid, '最高柱顶与顶部虚线对齐')
-  const hoverCss = declarationsFor(dshTimespanCss(), '.cs-trend-focus .cs-bar-group:hover .cs-bar-pair')
+  const hoverCss = declarationsFor(dshTimespanCss(), '.cs-trend-focus .cs-bar-group')
   const hoverScaleY = Number(hoverCss.match(/scale\([^,]+,\s*([\d.]+)\)/)?.[1])
   const hoveredTop = baseline - tallest * hoverScaleY
   assert.ok(hoveredTop >= 0 && hoveredTop < topGrid, '最高柱悬停时越过虚线并保留完整柱顶')
@@ -5980,14 +6184,10 @@ test('客户端：条状图首屏按可用高度铺开、悬停分组放大并�
   assert.match(chart, /flex:\s*1 0 auto/, '图表容器分配卡片的剩余高度')
   assert.match(declarationsFor(css, '.cs-trend-focus .cs-plot'), /flex:\s*1/, '绘图区弹性填满容器')
   assert.match(declarationsFor(css, '.cs-trend-focus .cs-chart svg'), /flex:\s*1 0 auto/, 'SVG 填满绘图区')
-  assert.match(
-    declarationsFor(css, '.cs-trend-focus .cs-bar-group:hover .cs-bar-pair'),
-    /scale\(1\.3/,
-    '悬停分组放大到 1.3 倍')
-  assert.match(
-    declarationsFor(css, '.cs-trend-focus .cs-bar-group:hover .cs-bar-pair'),
-    /brightness\(1\.12\)/,
-    '悬停分组提亮')
+  assert.match(declarationsFor(css, '.cs-trend-focus .cs-bar-group'), /--cs-bar-hover:\s*scale\(1\.3/, '悬停分组放大到 1.3 倍')
+  const hover = declarationsFor(css, '.cs-trend-focus .cs-bar-group:is(:hover, :focus-visible) .cs-bar-pair')
+  assert.match(hover, /transform:\s*var\(--cs-bar-hover\)/, '绘制层与固定命中区使用同一放大比例')
+  assert.match(hover, /brightness\(1\.12\)/, '悬停分组提亮')
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.cs-trend-focus/, '减少动效下取消首屏动画')
   assert.match(
     declarationsFor(css, '.cs-page .cs-bar-group:is(.is-hot, :hover, :focus-visible) .cs-bar-pair'),

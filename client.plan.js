@@ -139,9 +139,10 @@ window.__ModuleLoader__.load({
       .cs-plan-day-track .is-completed { background: var(--cs-signal); border-radius: 2px 2px 1px 1px; }
       .cs-plan-day-track .is-missed { background: var(--cs-plan-chart-missed); border-radius: 3px 3px 1px 1px; }
       .cs-plan-day-track:has(.is-missed) .is-completed { border-start-start-radius: 0; border-start-end-radius: 0; }
-      .cs-plan-day-tick { color: var(--cs-ink-2); min-height: 1em; font: 11px/1.3 var(--cs-mono); }
-      .cs-plan-days [aria-current=date] .cs-plan-day-track { background: var(--cs-plan-selection); border-radius: 4px 4px 0 0; }
+      .cs-plan-day-tick { position: relative; min-height: calc(1lh + 6px); color: var(--cs-ink-2); font: 11px/1.3 var(--cs-mono); }
       .cs-plan-days [aria-current=date] .cs-plan-day-tick { color: var(--cs-signal); font-weight: 700; }
+      .cs-plan-days [aria-current=date] .cs-plan-day-tick::after { content: ''; position: absolute; left: 50%; bottom: 0;
+        width: 4px; height: 4px; translate: -50% 0; border-radius: 50%; background: currentColor; }
       .cs-plan-missed-row { grid-template-columns: 23ch minmax(0, 1fr); min-height: 40px; }
       .cs-plan-dialog { box-sizing: border-box; width: min(458px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
         padding: 0; overflow: hidden; border: 1px solid var(--cs-line); border-radius: 16px;
@@ -213,8 +214,15 @@ window.__ModuleLoader__.load({
       .cs-plan-slot-total { color: var(--cs-ink-2); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
       .cs-plan-date-options { min-width: 0; }
       .cs-plan-date-options input { flex: 0 1 126px; min-width: 110px; font-size: 12.5px; padding-inline: 7px; }
-      .cs-plan-date-presets { display: flex; flex: none; gap: 4px; }
-      .cs-plan-date-options button { background: var(--cs-surface-2); }
+      .cs-plan-date-presets { display: flex; flex: none; gap: 4px; border-radius: 5px; background: var(--cs-surface-2);
+        --cs-indicator-color: color-mix(in srgb, var(--cs-signal) 42%, var(--cs-surface)); --cs-indicator-radius: 5px; }
+      .cs-plan-date-presets .cs-plan-shortcut { min-height: 35px; padding-inline: 8px; color: var(--cs-ink); transition: none; }
+      .cs-plan-date-presets .cs-plan-shortcut:is(:hover, [aria-pressed=true]) { background: transparent; }
+      .cs-plan-date-presets > .cs-selection-thumb,
+      .cs-plan-date-presets:not([data-selection-ready]) .cs-plan-shortcut[aria-pressed=true] {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cs-signal) 76%, var(--cs-surface)); }
+      .cs-plan-date-presets:not([data-selection-ready]) .cs-plan-shortcut[aria-pressed=true] { background: var(--cs-indicator-color); }
+      .cs-plan-date-presets .cs-plan-shortcut:not(:disabled):active { scale: none; color: color-mix(in srgb, var(--cs-ink) 84%, var(--cs-signal)); }
       .cs-plan-options { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px 14px; }
       .cs-plan-field input[type=date] { color-scheme: var(--cs-plan-color-scheme, light); }
       .cs-appearance-dark .cs-plan-page { --cs-plan-color-scheme: dark; }
@@ -395,9 +403,11 @@ window.__ModuleLoader__.load({
     /** 由 Host 决定日期、提醒窗口和认领结果。Client 只管理本窗口的浮层与声音。 */
     function createPlanClient({ call, refreshOnSettings, audio, visible }) {
       const listeners = new Set()
-      let state = { today: null, schedules: null, error: false, busy: false, notice: null, floatDate: null }
+      let state = { today: null, schedules: null, revision: 0, error: false, busy: false, notice: null, floatDate: null }
       let sequence = 0
       let reading = null
+      let scheduleRead = null
+      let schedulesRevision = -1
       let timer = null
       let noticeTimer = null
       let noticeId = 0
@@ -436,10 +446,15 @@ window.__ModuleLoader__.load({
         update({ floatDate: null, notice: null })
       }
 
-      function accept(today, extra = {}) {
+      function isCurrent(revision) {
+        return state.revision === revision
+      }
+
+      function accept(today, schedules = null) {
         if (!Array.isArray(today?.items) || !Number.isFinite(today.now) || !Number.isFinite(today.nextCheckAt)) {
           throw new Error('计划快照无效')
         }
+        if (schedules !== null && !Array.isArray(schedules.schedules)) throw new Error('安排快照无效')
         const closed = activation?.date !== today.date ||
           !today.items.some((item) => item.scheduleId === activation.scheduleId) || !today.items.some(reached)
         if (closed) {
@@ -452,7 +467,26 @@ window.__ModuleLoader__.load({
           const due = notice.items.filter((item) => pending.has(itemKey(item)))
           if (due.length < notice.items.length) notice = { ...notice, active: due.length > 0, items: due }
         }
-        update({ today, error: false, floatDate: closed ? null : today.date, notice, ...extra })
+        // 每份 Host 快照推进读取版本，涵盖本窗口写入、外部写入和时段跨过边界。
+        const revision = state.revision + 1
+        if (schedules !== null) schedulesRevision = revision
+        update({ today, schedules: schedules ?? state.schedules, revision,
+          error: false, floatDate: closed ? null : today.date, notice })
+      }
+
+      async function readSchedules(revision) {
+        if (!isCurrent(revision) || schedulesRevision === revision) return
+        if (scheduleRead?.revision === revision) return scheduleRead.promise
+        const promise = call('getPlanSchedules', {}).then((schedules) => {
+          if (!isCurrent(revision)) return
+          if (!Array.isArray(schedules?.schedules)) throw new Error('安排快照无效')
+          schedulesRevision = revision
+          update({ schedules })
+        }).finally(() => {
+          if (scheduleRead?.promise === promise) scheduleRead = null
+        })
+        scheduleRead = { revision, promise }
+        return promise
       }
 
       function showWaitingNotice() {
@@ -542,7 +576,7 @@ window.__ModuleLoader__.load({
             ++sequence
             reading = null
             waiting = null
-            state = { ...state, notice: null, floatDate: null }
+            state = { ...state, revision: state.revision + 1, notice: null, floatDate: null }
             clearTimeout(timer)
             clearTimeout(noticeTimer)
             unsubscribeSettings?.()
@@ -554,6 +588,8 @@ window.__ModuleLoader__.load({
           }
         },
         refresh,
+        isCurrent,
+        readSchedules,
         hide,
         collapseNotice,
         playSound: () => playSound(),
@@ -564,7 +600,7 @@ window.__ModuleLoader__.load({
             // 先等本窗口已发出的读取与认领结束，写入结果才能直接取代旧快照。
             if (reading) await reading
             const result = await call('changePlan', input)
-            accept(result.today, { schedules: result.schedules })
+            accept(result.today, result.schedules)
             return result
           } finally {
             update({ busy: false })
@@ -635,53 +671,56 @@ window.__ModuleLoader__.load({
         return { t: (key) => COPY[lang][key], locale: lang === 'zh' ? 'zh-CN' : 'en-US' }
       }
 
-      function usePlanSchedules(at) {
-        const [state, setState] = React.useState({ data: null, error: false })
+      function usePlanSchedules({ revision, schedules }) {
+        const [failedRevision, setFailedRevision] = React.useState(null)
         const [attempt, retry] = React.useState(0)
         React.useEffect(() => {
           let active = true
-          call('getPlanSchedules', {}).then((data) => {
-            if (active) setState({ data, error: false })
+          client.readSchedules(revision).then(() => {
+            if (active && client.isCurrent(revision)) setFailedRevision(null)
           }).catch(() => {
-            if (active) setState((previous) => ({ ...previous, error: true }))
+            if (active && client.isCurrent(revision)) setFailedRevision(revision)
           })
           return () => { active = false }
-        }, [at, attempt])
-        return { ...state, retry: () => retry((value) => value + 1) }
+        }, [revision, attempt])
+        return { data: schedules, error: failedRevision === revision, retry: () => retry((value) => value + 1) }
       }
 
-      function usePlanReport(today) {
+      function usePlanReport(revision) {
         const [view, setView] = React.useState(() => ({ target: { period: 'week', offset: 0 }, report: null, error: false }))
         const [attempt, retry] = React.useState(0)
         const defaults = React.useRef({})
         const { target, report, error } = view
+        const selected = React.useRef(target)
         const { period, offset } = target
-        const date = today?.date
         React.useEffect(() => {
           let active = true
+          const current = () => active && selected.current === target && client.isCurrent(revision)
           const other = period === 'week' ? 'month' : 'week'
           call('getPlanReport', target).then((data) => {
-            if (!active) return
-            if (offset === 0) defaults.current[period] = { date, data }
+            if (!current()) return
+            if (offset === 0) defaults.current[period] = { revision, data }
             setView((current) => current.target === target ? { ...current, report: data, error: false } : current)
             // 仅预取本周与本月。历史期按需读，现有结果留到目标期就绪。
-            if (offset === 0 && defaults.current[other]?.date !== date) {
+            if (offset === 0 && defaults.current[other]?.revision !== revision) {
               void call('getPlanReport', { period: other, offset: 0 }).then((data) => {
-                if (active) defaults.current[other] = { date, data }
+                if (current()) defaults.current[other] = { revision, data }
               }).catch(() => {})
             }
           }).catch(() => {
-            if (active) setView((current) => current.target === target ? { ...current, error: true } : current)
+            if (current()) setView((current) => current.target === target ? { ...current, error: true } : current)
           })
           return () => { active = false }
-        }, [target, today?.now, date, attempt])
+        }, [target, revision, attempt])
 
         function select(nextPeriod, nextOffset) {
+          const previous = selected.current
+          const next = { period: nextPeriod, offset: typeof nextOffset === 'function' ? nextOffset(previous.offset) : nextOffset }
+          if (next.period === previous.period && next.offset === previous.offset) return
+          selected.current = next
           setView((current) => {
-            const next = { period: nextPeriod, offset: typeof nextOffset === 'function' ? nextOffset(current.target.offset) : nextOffset }
-            if (next.period === current.target.period && next.offset === current.target.offset) return current
             const cached = defaults.current[next.period]
-            const ready = next.offset === 0 && cached?.date === date ? cached?.data : null
+            const ready = next.offset === 0 && cached && client.isCurrent(cached.revision) ? cached.data : null
             return { target: next, report: ready ?? current.report, error: false }
           })
         }
@@ -839,13 +878,12 @@ window.__ModuleLoader__.load({
       }
 
       function PlanSchedules({ state, t, locale, edit, confirm }) {
-        const query = usePlanSchedules(state.today?.now)
-        const value = query.data?.now >= (state.schedules?.now ?? 0) ? query.data : state.schedules ?? query.data
+        const { data: value, error, retry } = usePlanSchedules(state)
         const rows = value?.schedules ?? []
         return h('div', { className: 'cs-plan-card' },
           h('header', { className: 'cs-plan-card-head' },
             h('div', { className: 'cs-plan-card-title' }, glyph('count', 16), h('h3', null, t('schedules')))),
-          h(LoadState, { loading: !value, error: query.error, retry: query.retry, t }),
+          h(LoadState, { loading: !value, error, retry, t }),
           value && !rows.length ? h('p', { className: 'cs-plan-empty' }, t('emptySchedules')) : null,
           rows.length ? h('ul', { className: 'cs-plan-list cs-plan-schedule-list' }, rows.map((item) => {
             const weekly = item.repeat === 'weekly'
@@ -862,7 +900,7 @@ window.__ModuleLoader__.load({
       }
 
       function PlanReport({ state, t, locale, hoverTip }) {
-        const { period, offset, report, select, pending, error, retry } = usePlanReport(state.today)
+        const { period, offset, report, select, pending, error, retry } = usePlanReport(state.revision)
         React.useEffect(() => { hoverTip?.hide() }, [report?.period, report?.fromDate])
         const shownPeriod = report?.period ?? period
         const count = (key) => report.totals[key] ?? 0
@@ -999,12 +1037,14 @@ window.__ModuleLoader__.load({
       function PlanDateField({ value, today, t, change }) {
         const id = React.useId()
         const tomorrow = shiftDate(today, 1)
+        const preset = value === today || value === tomorrow ? value : null
         return h('div', { className: 'cs-plan-field' }, h('label', { htmlFor: id }, t('date')),
           h('div', { className: 'cs-plan-date-options' },
             h('input', { id, name: 'date', type: 'date', required: true, value, min: today, onChange: (event) => change(event.target.value) }),
-            h('span', { className: 'cs-plan-date-presets' }, [[today, 'today'], [tomorrow, 'tomorrow']].map(([date, key]) =>
-              h('button', { key, type: 'button', className: 'cs-plan-shortcut', 'aria-pressed': date === value,
-                onClick: () => change(date) }, t(key))))))
+            h(SelectionGroup, { as: 'span', className: 'cs-plan-date-presets', value: preset, snapValue: null },
+              [[today, 'today'], [tomorrow, 'tomorrow']].map(([date, key]) =>
+                h('button', { key, type: 'button', className: 'cs-plan-shortcut', 'aria-pressed': date === value,
+                  onClick: () => change(date) }, t(key))))))
       }
 
       function PlanEditor({ schedule, today, close, t, locale }) {

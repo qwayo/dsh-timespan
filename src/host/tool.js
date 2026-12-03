@@ -1,5 +1,5 @@
 /**
- * dsh-timespan 的 Agent 只读查询工具 timespan_stats。
+ * dsh-timespan 的 Agent 工具。
  *
  * 工具本身不统计任何数字：它只把模型参数归一化成 queryStats 的查询选项，
  * 再把结果投影成稳定的 JSON 值与人类可读文本。这样页面与对话里的数字来自
@@ -230,6 +230,81 @@ export function registerTimespanStatsTool(ctx, service) {
     throw new Error('dsh-timespan 需要 tools 服务才能注册 timespan_stats')
   }
   return tools.register(createTimespanStatsToolDefinition(service))
+}
+
+const PLAN_SLOT_FIELDS = {
+  title: { type: 'string' },
+  startTime: { type: 'string' },
+  endTime: { type: 'string' },
+}
+const PLAN_WEEKDAYS = { type: 'array', items: { type: 'integer', enum: [1, 2, 3, 4, 5, 6, 7] } }
+const PLAN_SCHEDULE_FIELDS = {
+  ...PLAN_SLOT_FIELDS,
+  repeat: { type: 'string', enum: ['once', 'weekly'] },
+  date: { oneOf: [{ type: 'string' }, { type: 'null' }] },
+  weekdays: PLAN_WEEKDAYS,
+}
+
+function planRecord(properties) {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
+}
+
+export function registerTimespanPlanTool(ctx, service) {
+  return ctx.tools.register({
+    name: 'timespan_plan_add',
+    description: '在 dsh-timespan 时间计划中新增安排。用户明确要求安排某个时段时使用。日期或重复日、名称、起止时间缺失时先询问。'
+      + '时段按 Host 本地时间解释。返回 overlap 时请向用户展示冲突，等用户明确同意后再按返回的 proposal 和 confirmOverlap=true 调用。'
+      + '一次性安排使用 proposal 中已解析的日期，重复安排使用 weekdays。',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '安排名称，最多 100 个字符。' },
+        startTime: { type: 'string', description: '24 小时制开始时间 HH:MM。' },
+        endTime: { type: 'string', description: '同一天内的结束时间 HH:MM，晚于开始。' },
+        date: { type: 'string', description: '一次性安排使用 today、tomorrow 或 YYYY-MM-DD。与 weekdays 二选一。' },
+        weekdays: { ...PLAN_WEEKDAYS, description: '按星期重复，周一为 1，周日为 7。每天填 [1,2,3,4,5,6,7]。与 date 二选一。' },
+        confirmOverlap: { type: 'boolean', description: '用户看过此安排的重叠提示并明确同意后才传 true。' },
+      },
+      required: ['title', 'startTime', 'endTime'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { oneOf: [
+        planRecord({ status: { type: 'string', const: 'created' }, schedule: planRecord({ id: { type: 'string' }, ...PLAN_SCHEDULE_FIELDS }) }),
+        planRecord({ status: { type: 'string', const: 'overlap' }, proposal: planRecord(PLAN_SCHEDULE_FIELDS),
+          overlaps: { type: 'array', items: planRecord({ scheduleId: { type: 'string' }, date: { type: 'string' }, ...PLAN_SLOT_FIELDS }) } }),
+        planRecord({ status: { type: 'string', const: 'invalid' }, message: { type: 'string' } }),
+      ] },
+      render: renderTimespanPlan,
+    },
+    isConcurrencySafe: () => false,
+    async execute(args, exec) {
+      const { title, startTime, endTime, date, weekdays, confirmOverlap } = args ?? {}
+      const signal = exec?.signal
+      const requestId = exec?.callId ? JSON.stringify(['timespan_plan_add', exec.agent?.session?.id ?? '', exec.callId]) : undefined
+      try {
+        return await service.createPlanSchedule({ title, startTime, endTime, date, weekdays, confirmOverlap, requestId }, signal)
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (error?.code !== 'INVALID_INPUT') throw error
+        return { status: 'invalid', message: error.message }
+      }
+    },
+  })
+}
+
+function renderTimespanPlan(_args, value) {
+  const describe = ({ date, weekdays, startTime, endTime, title }) =>
+    `${date ?? (weekdays.length === 7 ? '每天' : '每周 ' + weekdays.join('、'))} ${startTime}–${endTime} · ${title}`
+  let text
+  if (value.status === 'created') text = `已新增安排 · ${describe(value.schedule)}`
+  else if (value.status === 'overlap') text = [
+    `待确认的安排 · ${describe(value.proposal)}`,
+    '该时段与以下安排重叠，等待用户确认后再保存。',
+    ...value.overlaps.map(describe),
+  ].join('\n')
+  else text = value.message
+  return [{ type: 'text', text }]
 }
 
 export function queryTimespanStats(service, rawArgs, { allTime = false, currentScope = false } = {}) {

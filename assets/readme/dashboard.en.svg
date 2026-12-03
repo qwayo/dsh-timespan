@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en" width="1200" height="774" viewBox="0 0 1200 774" role="img" aria-labelledby="dash-title dash-desc">
   <title id="dash-title">TimeSpan overview with sample data</title>
-  <desc id="dash-desc">Illustrated light Sky Blue overview with sample data. The header has Overview, Trend, Sessions, Review and Settings, followed by the manual timer, appearance and palette icons. The dashboard shows today’s online, active and task time, week and month periods, an hourly chart, task breakdown, daily activity heatmap, workspace ranking and recent sessions.</desc>
+  <desc id="dash-desc">Illustrated light Sky Blue overview with sample data. The header has Overview, Trend, Sessions, Review, Plan and Settings, followed by the manual timer, appearance and palette icons. The dashboard shows today’s online, active and task time, week and month periods, an hourly chart, task breakdown, daily activity heatmap, workspace ranking and recent sessions.</desc>
 
   <defs>
     <style>
@@ -123,7 +123,8 @@
         <text x="527" y="47" class="muted">Trend</text>
         <text x="602" y="47" class="muted">Sessions</text>
         <text x="689" y="47" class="muted">Review</text>
-        <text x="775" y="47" class="muted">Settings</text>
+        <text x="763" y="47" class="muted">Plan</text>
+        <text x="837" y="47" class="muted">Settings</text>
       </g>
       <rect x="398" y="61" width="88" height="2" rx="1" fill="#133463"/>
       <circle cx="994" cy="42" r="7" fill="none" stroke="#79b3f9" opacity=".22"/>
