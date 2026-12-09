@@ -1,6 +1,7 @@
 import { localDayBounds, periodRange } from './periods.js'
 
-const REPORT_STATES = ['completed', 'missed', 'inProgress', 'upcoming', 'canceled']
+/** 报告状态集合；Client 计划界面另有一份，跨半端契约测试负责对拍。 */
+export const REPORT_STATES = ['completed', 'missed', 'inProgress', 'upcoming', 'canceled']
 const MAX_REPORT_OFFSET = 10_000
 const PLAN_VERSION = 1
 

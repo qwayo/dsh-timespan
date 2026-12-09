@@ -653,8 +653,8 @@ window.__ModuleLoader__.load({
       return `${item.startTime}–${item.endTime}`
     }
 
-    function createPlanUi({ call, refreshOnSettings, audio, visible, useLanguage, language,
-      SelectionGroup, AnimatedCollapse, DetailGlyph, Info, clampTipPosition, nextTabIndex, useSurfaceFade, prefersReducedMotion,
+    function createPlanUi({ call, refreshOnSettings, audio, visible, useLanguage, language, model,
+      SelectionGroup, AnimatedCollapse, DetailGlyph, Info, nextTabIndex, useSurfaceFade, prefersReducedMotion,
       hoverTipProps, moveFocusByKey }) {
       const client = createPlanClient({ call, refreshOnSettings, audio, visible })
       const glyph = (name, size) => h(DetailGlyph, { name, size })
@@ -813,7 +813,7 @@ window.__ModuleLoader__.load({
           const place = () => {
             const rect = trigger.current.getBoundingClientRect()
             const { offsetWidth: width, offsetHeight: height } = menu.current
-            const position = clampTipPosition(rect, { width, height }, {
+            const position = model.clampTipPosition(rect, { width, height }, {
               width: window.innerWidth, height: window.innerHeight,
             }, { prefer: 'bottom', gap: 4 })
             Object.assign(menu.current.style, { left: `${position.left}px`, top: `${position.top}px` })
@@ -1369,9 +1369,10 @@ window.__ModuleLoader__.load({
       }
 
       // 计划界面在该模块加载后才挂载，旧版宿主的其它时间统计入口独立运行。
-      return { PlanPage, PlanOverlay }
+      // 末尾三个是显式测试出口：测试直接取内部组件与 client，不再改源码返回语句。
+      return { PlanPage, PlanOverlay, PlanDateField, PlanReport, client }
     }
 
-    return { createPlanUi }
+    return { createPlanUi, createPlanClient, REPORT_STATES }
   },
 })

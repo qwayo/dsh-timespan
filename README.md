@@ -122,7 +122,7 @@ npm run audit    # 质量门禁：bundle 清单、身份字符串、双语 READM
 ## 项目结构
 
 <p align="center">
-  <img src="./assets/readme/structure.svg" width="100%" alt="dsh-timespan bundle 结构树。index.js 和 client.js 分别为 Host 与 Client 的入口，client.plan.js 按需加载计划界面和提醒。Host 使用九个领域模块和六个适配模块，Client 使用四个宿主挂载点。">
+  <img src="./assets/readme/structure.svg" width="100%" alt="dsh-timespan bundle 结构树。index.js 和 client.js 分别为 Host 与 Client 的入口，client.model.js 提供纯视图模型，client.plan.js 按需加载计划界面和提醒。Host 使用九个领域模块和六个适配模块，Client 使用四个宿主挂载点。">
 </p>
 
 <details>
@@ -134,6 +134,7 @@ dsh-timespan/
 ├─ cordis.patch.yml              # bundle 的 Loader patch：插入 dsh-timespan 行
 ├─ index.js                      # Host 入口：存储域、心跳、会话事件、RPC、工具
 ├─ client.js                     # Client 入口：侧边栏、页面、presence、设置页
+├─ client.model.js               # Client 纯视图模型：时长格式、热力图、设置与侧栏分段
 ├─ client.plan.js                # 计划工作区与宿主提醒，DSH 按需加载
 ├─ icon.svg                      # 插件图标
 ├─ DESIGN.md                     # 页面设计规范
@@ -173,6 +174,7 @@ dsh-timespan/
 | --- | --- |
 | `index.js` | Host 侧入口，打开 `chrono_scope` v1 存储域（历史键，保持兼容），注册 30 秒心跳、`session/event` 监听、包内 RPC 与 Agent 工具 |
 | `client.js` | Client 侧入口：`sidebar.panellist` 侧栏入口、`shell.overlay` presence 心跳、`main` 仪表盘、`settings.section` 设置页 |
+| `client.model.js` | Client 纯视图模型：时长格式、热力图网格、仪表盘归一化、设置草稿/载荷与侧栏构成环；不依赖 React 或 DOM |
 | `client.plan.js` | 计划页和提醒浮窗，复用仪表盘样式与 Host RPC |
 | `src/domain/dsh-timespan-domain.js` | 自动统计核心：在线/活跃/任务区间、任务四段构成、归属、并集/求和、查询与数据操作，并协调独立计时状态 |
 | `src/host/rpc.js` | Client 与 Host 的私有通道：`presence`、`queryStats`、`queryDailySeries`、`getSettings`、`setSettings`、`resetSettings`、`exportData`、`importData`、`clearData`、`getBackfillStatus`、`markBackfillRead`、`retryBackfill`、`getTimer`、`getRunningTask`、`controlTimer`、`claimTimerNotification`、`getAnalysisModels`、`getAnalysisState`、`generateAnalysis`、`cancelAnalysis`、`getPlanToday`、`getPlanSchedules`、`getPlanReport`、`checkPlanOverlap`、`changePlan`、`claimPlanReminders` |
