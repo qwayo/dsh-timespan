@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
-
 import { createTestReact, loadClientFunctions } from './helpers/load-client.js'
 
 /** 用真实浏览模块和 RPC 信封推动交互；范围响应与定位计时可单独完成。 */
@@ -587,39 +586,23 @@ function hasClass(node, name) {
 }
 
 async function loadClientCss() {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('const DSH_TIMESPAN_CSS = `')
-  assert.ok(start >= 0, '客户端样式入口不存在')
-  const end = source.indexOf('\n    `', start)
-  assert.ok(end > start, '客户端样式结束标记不存在')
-  return source.slice(start, end)
+  const { dshTimespanCss } = await loadClientFunctions()
+  return dshTimespanCss()
 }
 
 async function loadSettingsCss() {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('const DSH_TIMESPAN_SETTINGS_CSS = `')
-  assert.ok(start >= 0, '设置页样式入口不存在')
-  const end = source.indexOf('\n    `', start)
-  assert.ok(end > start, '客户端样式结束标记不存在')
-  return source.slice(start, end)
+  const { dshTimespanSettingsCss } = await loadClientFunctions()
+  return dshTimespanSettingsCss()
 }
 
 async function loadAnalysisCss() {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('const CS_ANALYSIS_CSS = `')
-  assert.ok(start >= 0, '回顾样式入口不存在')
-  const end = source.indexOf('\n    `', start)
-  assert.ok(end > start, '回顾样式结束标记不存在')
-  return source.slice(start, end)
+  const { analysisCss } = await loadClientFunctions()
+  return analysisCss()
 }
 
 async function loadClientTimerCss() {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('const CS_TIMER_CSS = `')
-  assert.ok(start >= 0, '计时样式入口不存在')
-  const end = source.indexOf('\n    `', start)
-  assert.ok(end > start, '计时样式结束标记不存在')
-  return source.slice(start, end)
+  const { timerCss } = await loadClientFunctions()
+  return timerCss()
 }
 
 /** 汇总同一选择器在样式表中的全部声明，避免被后写的覆盖块漏检。 */
@@ -3703,7 +3686,7 @@ test('新增计划的快捷日期共用滑动底板，点击立即更新日期',
   const window = { __ModuleLoader__: { load({ factory }) {
     ;({ PlanDateField } = factory(() => React).createPlanUi({ SelectionGroup }))
   } } }
-  vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanDateField }'), { window })
+  vm.runInNewContext(source, { window })
   const today = '2026-12-31'
   const tomorrow = '2027-01-01'
   let value = today
@@ -3735,7 +3718,7 @@ test('计划报告切换期间保留已显示的日期和内容，忽略较早�
   const window = { __ModuleLoader__: { load(registration) {
     ;({ PlanReport } = registration.factory(() => React).createPlanUi({ call, SelectionGroup: 'selection' }))
   } } }
-  vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanReport }'), { window })
+  vm.runInNewContext(source, { window })
   const render = () => {
     const tree = React.render(PlanReport, {
       state: { today: { date: '2026-12-01', now: 1 }, revision: 0 }, t: (key) => key, locale: 'en-US',
@@ -3805,7 +3788,7 @@ for (const completed of [true, false]) {
     const window = { __ModuleLoader__: { load({ factory }) {
       ;({ PlanReport, client } = factory(() => React).createPlanUi({ call, SelectionGroup: 'selection' }))
     } } }
-    vm.runInNewContext(source.replace('return { PlanPage, PlanOverlay }', 'return { PlanReport, client }'), { window, clearTimeout })
+    vm.runInNewContext(source, { window, clearTimeout })
     t.after(() => React.unmount())
     const render = () => {
       const tree = React.render(PlanReport, { state: client.snapshot(), t: (key) => key, locale: 'en-US' })
@@ -3872,7 +3855,7 @@ test('安排列表保留成功写入时的快照，忽略同一时刻发出的�
   const window = { __ModuleLoader__: { load({ factory }) {
     ;({ createPlanClient } = factory(() => createTestReact()))
   } } }
-  vm.runInNewContext(source.replace('return { createPlanUi }', 'return { createPlanClient }'), { window, clearTimeout })
+  vm.runInNewContext(source, { window, clearTimeout })
   const today = { date: '2026-12-01', now: 1, nextCheckAt: 100, items: [] }
   const committed = { now: today.now, schedules: [{ id: 'new' }] }
   let respond
@@ -3908,7 +3891,7 @@ test('计划提醒只在界面可见时认领，刷新保留计数，手动隐�
   }
   const timeouts = new Map()
   let timeoutId = 0
-  vm.runInNewContext(source.replace('return { createPlanUi }', 'return { createPlanClient }'), {
+  vm.runInNewContext(source, {
     window: windowEvents, document,
     setTimeout(callback, delay) { timeouts.set(++timeoutId, { callback, delay }); return timeoutId },
     clearTimeout: (id) => timeouts.delete(id),
@@ -7097,14 +7080,7 @@ test('客户端：导入反馈汇总 Host 分开的区间与任务数量', async
 })
 
 async function loadAnalysisExportFunctions(globals = {}) {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  const anchor = '    const DSH_TIMESPAN_CSS = `'
-  const React = createTestReact()
-  const window = { __ModuleLoader__: { load: ({ factory }) => factory(() => React) } }
-  vm.runInNewContext(source.replace(anchor, `
-    window.analysisExport = { AnalysisReportHeader, AnalysisReport, AnimatedCollapse, reviewSnapshotView, reviewTextItems, renderReviewPoints, analysisReportMarkdown, analysisReportFilename, formatNoticeTime, translate, applyLanguage };
-${anchor}`), { window, setTimeout, clearTimeout, ...globals })
-  return { ...window.analysisExport, React }
+  return loadClientFunctions({}, { setTimeout, clearTimeout, ...globals })
 }
 
 function analysisExportFixture() {

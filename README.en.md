@@ -122,7 +122,7 @@ Tests use `node:test` and need no external framework. The repo has no dependenci
 ## Project structure
 
 <p align="center">
-  <img src="./assets/readme/structure.en.svg" width="100%" alt="dsh-timespan bundle structure. index.js and client.js are the Host and Client entries. client.plan.js loads the plan view and reminders on demand. The Host uses nine domain modules and six adapters, and the Client uses four host slots.">
+  <img src="./assets/readme/structure.en.svg" width="100%" alt="dsh-timespan bundle structure. index.js and client.js are the Host and Client entries. client.model.js provides the pure view model and client.plan.js loads the plan view and reminders on demand. The Host uses nine domain modules and six adapters, and the Client uses four host slots.">
 </p>
 
 <details>
@@ -134,6 +134,7 @@ dsh-timespan/
 ├─ cordis.patch.yml              # bundle Loader patch: inserts the dsh-timespan row
 ├─ index.js                      # Host entry: storage domain, heartbeat, session events, RPC, tool
 ├─ client.js                     # Client entry: sidebar, pages, presence, settings page
+├─ client.model.js               # Client pure view model: duration formats, heatmap, settings and sidebar segments
 ├─ client.plan.js                # plan workspace and host reminders, loaded on demand by DSH
 ├─ icon.svg                      # plugin icon
 ├─ DESIGN.md                     # page design spec
@@ -173,6 +174,7 @@ Core files:
 | --- | --- |
 | `index.js` | Opens the `chrono_scope` v1 storage domain under its legacy key and registers the 30-second heartbeat, the `session/event` listener, the in-package RPC and the agent tools |
 | `client.js` | Client entry: the `sidebar.panellist` sidebar entry, the `shell.overlay` presence heartbeat, the `main` dashboard and the `settings.section` settings page |
+| `client.model.js` | Client pure view model: duration formats, heatmap grids, dashboard normalization, settings draft/payload and the sidebar ring; no React or DOM dependency |
 | `client.plan.js` | Plan page and reminder overlay, sharing dashboard styles and Host RPC |
 | `src/domain/dsh-timespan-domain.js` | Automatic statistics: online/active/task intervals, the four-part breakdown, attribution, union/sum, queries and data operations; also coordinates independent timer state |
 | `src/host/rpc.js` | The private channel between Client and Host: `presence`, `queryStats`, `queryDailySeries`, `getSettings`, `setSettings`, `resetSettings`, `exportData`, `importData`, `clearData`, `getBackfillStatus`, `markBackfillRead`, `retryBackfill`, `getTimer`, `getRunningTask`, `controlTimer`, `claimTimerNotification`, `getAnalysisModels`, `getAnalysisState`, `generateAnalysis`, `cancelAnalysis`, `getPlanToday`, `getPlanSchedules`, `getPlanReport`, `checkPlanOverlap`, `changePlan`, `claimPlanReminders` |

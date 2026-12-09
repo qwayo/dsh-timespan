@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1200" height="494" viewBox="0 0 1200 494" role="img" aria-labelledby="struct-title struct-desc">
   <title id="struct-title">dsh-timespan bundle structure</title>
-  <desc id="struct-desc">Package and loader manifests connect to the DSH Host and Web Client entries. The Host uses nine domain modules for stats, timers and plans and six adapters for RPC, reviews, commands and agent tools. The Client mounts the sidebar, overlay, dashboard and settings and loads client.plan.js on demand for the plan view and reminders. Tests, decision records, locales and README art round out the repository.</desc>
+  <desc id="struct-desc">Package and loader manifests connect to the DSH Host and Web Client entries. The Host uses nine domain modules for stats, timers and plans and six adapters for RPC, reviews, commands and agent tools. The Client mounts the sidebar, overlay, dashboard and settings, uses client.model.js for the pure view model and loads client.plan.js on demand for the plan view and reminders. Tests, decision records, locales and README art round out the repository.</desc>
 
   <defs>
     <linearGradient id="timespan-accent" x2="0" y2="1">
@@ -60,7 +60,7 @@
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">client.js</text>
       <rect x="804" y="166" width="100" height="26" rx="13" fill="#e7f0fe" stroke="#b9cdf0" stroke-width="1.2"/>
       <text x="854" y="184" text-anchor="middle" font-size="13" fill="#1f4e94">Client half</text>
-      <text x="648" y="220" font-size="18" fill="#42494e"><tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace">client.plan.js</tspan> · Plans and reminders on demand</text>
+      <text x="648" y="220" font-size="18" fill="#42494e"><tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace">client.model.js</tspan> · pure view model · <tspan font-family="ui-monospace, 'Cascadia Mono', Consolas, monospace">client.plan.js</tspan> · plans</text>
     </g>
 
     <!-- Connector: entries -> module layer -->
@@ -94,7 +94,7 @@
       <rect x="72" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="88" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">test/</text>
-      <text x="88" y="445" font-size="18" fill="#606568">19 node:test files</text>
+      <text x="88" y="445" font-size="18" fill="#606568">20 node:test files</text>
 
       <rect x="340" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="356" y="416" font-size="20" font-weight="700" fill="#181a1c"

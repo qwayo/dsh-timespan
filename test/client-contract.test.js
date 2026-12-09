@@ -24,7 +24,7 @@ import {
 import { MAX_COUNTDOWN_MS } from '../src/domain/manual-timer.js'
 import { normalizeSettings } from '../src/domain/settings.js'
 import { REPORT_STATES as HOST_REPORT_STATES } from '../src/domain/time-plan.js'
-import { createTestReact, loadClientFunctions } from './helpers/load-client.js'
+import { createTestReact, loadClientFunctions, loadClientModel } from './helpers/load-client.js'
 
 /** 设置页卡片与预览行统一使用的示例值：2:48:16。 */
 const SAMPLE_MS = 2 * 3_600_000 + 48 * 60_000 + 16_000
@@ -65,7 +65,7 @@ const DURATION_FORMAT_VALUES = [
 
 const label = (value) => JSON.stringify(value) ?? String(value)
 
-/** 从 client.plan.js 取出报告状态常量；只替换返回语句，不改文件本身。 */
+/** 从 client.plan.js 的装载出口取出报告状态常量，不改变文件本身。 */
 async function loadClientReportStates() {
   const source = await readFile(new URL('../client.plan.js', import.meta.url), 'utf8')
   let states
@@ -76,12 +76,12 @@ async function loadClientReportStates() {
       },
     },
   }
-  vm.runInNewContext(source.replace('return { createPlanUi }', 'return { createPlanUi, REPORT_STATES }'), { window, clearTimeout })
+  vm.runInNewContext(source, { window, clearTimeout })
   return states
 }
 
 test('契约：Client formatDuration 与 Host formatDurationByPreset 逐值一致', async () => {
-  const { formatDuration } = await loadClientFunctions()
+  const { formatDuration } = await loadClientModel()
   assert.equal(typeof formatDuration, 'function', 'Client 时长格式化入口必须可加载')
 
   for (const ms of DURATION_MS_VALUES) {
@@ -101,7 +101,7 @@ test('契约：Client formatDuration 与 Host formatDurationByPreset 逐值一�
 })
 
 test('契约：Client 与 Host 的时长格式白名单一致', async () => {
-  const { normalizeDurationFormat } = await loadClientFunctions()
+  const { normalizeDurationFormat } = await loadClientModel()
   assert.equal(typeof normalizeDurationFormat, 'function', 'Client 格式名归一化入口必须可加载')
 
   for (const format of DURATION_FORMAT_VALUES) {
@@ -115,7 +115,7 @@ test('契约：Client 与 Host 的时长格式白名单一致', async () => {
 })
 
 test('契约：空闲阈值归一化落点一致', async () => {
-  const { settingsDraft } = await loadClientFunctions()
+  const { settingsDraft } = await loadClientModel()
   assert.equal(typeof settingsDraft, 'function', 'Client 设置草稿入口必须可加载')
 
   // 1 与 15 是允许边界，0 与 16 越界后收敛到边界；非数字串回落到默认值。
@@ -127,7 +127,8 @@ test('契约：空闲阈值归一化落点一致', async () => {
 })
 
 test('契约：倒计时上限与预设归一化落点一致', async () => {
-  const { settingsPayload, countdownDuration } = await loadClientFunctions()
+  const { settingsPayload } = await loadClientModel()
+  const { countdownDuration } = await loadClientFunctions()
   assert.equal(typeof settingsPayload, 'function', 'Client 设置载荷入口必须可加载')
 
   const maxMinutes = MAX_COUNTDOWN_MS / 60_000
@@ -144,7 +145,7 @@ test('契约：倒计时上限与预设归一化落点一致', async () => {
 })
 
 test('契约：侧栏时长三值与非法值落点一致', async () => {
-  const { settingsDraft, settingsPayload } = await loadClientFunctions()
+  const { settingsDraft, settingsPayload } = await loadClientModel()
 
   for (const value of ['online', 'active', 'task', '', 'bogus', null, undefined, 7, {}, []]) {
     const hostValue = normalizeSettings({ sidebarDuration: value }).sidebarDuration
