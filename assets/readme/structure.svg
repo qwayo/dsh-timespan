@@ -94,7 +94,7 @@
       <rect x="72" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="88" y="416" font-size="20" font-weight="700" fill="#181a1c"
             font-family="ui-monospace, 'Cascadia Mono', Consolas, 'SFMono-Regular', Menlo, monospace">test/</text>
-      <text x="88" y="445" font-size="18" fill="#606568">18 个 node:test 测试文件</text>
+      <text x="88" y="445" font-size="18" fill="#606568">19 个 node:test 测试文件</text>
 
       <rect x="340" y="394" width="252" height="64" rx="10" fill="#f7f8f9" stroke="#c3cad4" stroke-width="1.2"/>
       <text x="356" y="416" font-size="20" font-weight="700" fill="#181a1c"
