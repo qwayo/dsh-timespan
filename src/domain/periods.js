@@ -37,6 +37,10 @@ function addLocalDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, 0, 0, 0, 0)
 }
 
+function localDateKey(at) {
+  return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`
+}
+
 /**
  * 导出用：某一时刻所在的 Host 本地自然日的完整边界 `[from, to)` 与日期键。
  * 走 `new Date(y, m, d)` 而不是时间戳加减，夏令时切换日也只有 23/25 小时。
@@ -47,7 +51,7 @@ export function localDayBounds(timestamp) {
   return {
     from: day.getTime(),
     to: addLocalDays(day, 1).getTime(),
-    dateKey: `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`,
+    dateKey: localDateKey(at),
   }
 }
 
@@ -140,16 +144,18 @@ function pushBucket(buckets, key, from, end, now) {
  * 加固定毫秒，夏令时切换日仍按本地日历日切分。
  */
 export function localDayRange(from, to) {
-  const first = localDayBounds(from)
-  const last = localDayBounds(to)
+  const first = startOfLocalDay(from)
+  const last = startOfLocalDay(to)
   const days = []
-  if (first.from > last.from) return { range: { from: first.from, to: last.to }, days }
-
-  let cursor = first.from
-  while (cursor <= last.from) {
-    const bounds = localDayBounds(cursor)
-    days.push({ dateKey: bounds.dateKey, from: bounds.from, to: bounds.to })
-    cursor = bounds.to
+  // 上一桶的终点就是下一桶的起点，复用已按本地时区归一化的边界。
+  let cursor = first
+  while (cursor.getTime() <= last.getTime()) {
+    // Date 的多参数构造会将 0 至 99 年映射到 1900 至 1999 年，与单日查询保持一致。
+    const year = cursor.getFullYear()
+    const day = year >= 0 && year < 100 ? startOfLocalDay(cursor) : cursor
+    const next = addLocalDays(day, 1)
+    days.push({ dateKey: localDateKey(cursor), from: day.getTime(), to: next.getTime() })
+    cursor = next
   }
-  return { range: { from: first.from, to: last.to }, days }
+  return { range: { from: first.getTime(), to: addLocalDays(last, 1).getTime() }, days }
 }
