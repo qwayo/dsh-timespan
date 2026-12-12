@@ -1,6 +1,6 @@
 {
   "name": "@qwayo/dsh-timespan",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": false,
   "description": "dsh-timespan 记录 DSH 在线、活跃与任务时长，支持通过 /timespan 和 Agent 查询统计、创建计划",
   "keywords": [
