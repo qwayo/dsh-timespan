@@ -127,8 +127,8 @@ export function createDshTimespanDomain({ domain, clock }) {
    * 服务，下一次心跳/查询立刻用上新值；旧数据缺字段时自动补出默认值。
    * Client 不持有副本，因此不存在「页面显示已保存但 Host 仍是旧值」的窗口。
    */
-  function currentSettings() {
-    return normalizeSettings(readMeta().settings)
+  function currentSettings(meta = readMeta()) {
+    return normalizeSettings(meta.settings)
   }
 
   function currentIdleThresholdMs() {
@@ -965,7 +965,9 @@ export function createDshTimespanDomain({ domain, clock }) {
   function queryStatsAt({ from, to, period, weekStartsOn, view, groupBy, workspace, session, trendPeriod, filterById = false } = {}, current, analysis = false) {
     const requestedPeriod = isPeriod(period) ? period : null
     // 未显式指定时以 Host 设置为准：设置一改，周窗口、周期卡与趋势桶同步换边界。
-    const weekStart = normalizeWeekStart(weekStartsOn ?? currentSettings().weekStartsOn)
+    const { meta, interval } = currentInterval()
+    const settings = currentSettings(meta)
+    const weekStart = normalizeWeekStart(weekStartsOn ?? settings.weekStartsOn)
     // 显式起止日期优先于周期（供 timespan_stats 的自定义范围使用）；period
     // 仍然决定趋势桶的粒度。只给 from 或只给 to 也按「截至现在 / 从最早开始」处理。
     const hasFrom = Number.isFinite(from)
@@ -981,25 +983,29 @@ export function createDshTimespanDomain({ domain, clock }) {
 
     // 工作区/会话筛选是查询期的投影过滤；解析不到的名称不静默忽略，交给调用方
     // 决定如何提示。过滤后的总计、分组与趋势都基于同一批筛选行。
-    const filters = resolveStatsFilters(workspace ?? null, session ?? null, analysis || filterById)
-    const matchRow = (row) => matchesStatsFilter(row, filters)
+    const source = statsSource(workspace ?? null, session ?? null, analysis || filterById)
+    const { filters } = source
 
-    const running = isOpen(currentInterval().interval)
-    const openActive = [...intervals.entries()].filter(
-      ([, interval]) => interval.type === ACTIVE_INTERVAL && isOpen(interval) && matchRow(interval),
-    )
-    const activeRunning = openActive.some(([, interval]) => current - interval.lastHeartbeat <= ACTIVE_HEARTBEAT_STALE_MS)
-    const taskRows = projectTasks(startBoundary, endBoundary, current).filter((task) => !analysis || (
+    // 主窗口可以指向任意历史范围。趋势和周期卡始终按当前周期取数，不能被主窗口截断。
+    const dashboard = !analysis && view === 'dashboard'
+    const seriesPeriod = analysis ? trendPeriod ?? requestedPeriod : requestedPeriod
+    const trend = analysis || dashboard
+      ? trendBuckets(seriesPeriod, current, { weekStartsOn: weekStart })
+      : null
+    const cycles = dashboard ? cycleWindows(current, weekStart) : null
+    const usage = trend === null
+      ? collectUsageRanges(range, current, source)
+      : projectStatsWindows(range, current, source, trend, dashboard ? Object.values(cycles) : [])
+    const taskRows = analysis ? usage.taskRows.filter((task) => (
       // 分析材料用半开窗口：恰好在截止时刻启动的任务属于下一次采样。
       endBoundary > startBoundary && task.start < endBoundary &&
       (task.end > startBoundary || (task.start >= startBoundary && task.start === task.end))
-    ))
+    )) : usage.taskRows
     // 子代理任务保留在 tasks 明细里，但不进入总计与会话列表；这样后续的
     // 子代理明细面板可以复用同一份投影，而总览不会被重复计入。
-    const topLevelRows = taskRows.filter((task) => task.origin !== 'subagent' && matchRow(task))
-    const activeRanges = projectActiveRanges(startBoundary, endBoundary, current).filter(matchRow)
+    const topLevelRows = taskRows.filter((task) => task.origin !== 'subagent')
     const taskSessions = groupTaskSessions(topLevelRows)
-    const workspaces = groupWorkspaces(activeRanges, topLevelRows, taskSessions, endBoundary)
+    const workspaces = groupWorkspaces(usage.activeRows, topLevelRows, taskSessions, endBoundary)
     const activeSumMs = workspaces.reduce((total, row) => total + row.activeMs, 0)
     const taskSumMs = workspaces.reduce((total, row) => total + row.taskMs, 0)
 
@@ -1011,33 +1017,28 @@ export function createDshTimespanDomain({ domain, clock }) {
       weekStartsOn: weekStart,
       // 在线时长是应用级指标，不归属到任何工作区或会话；带归属筛选时不能把
       // 全应用在线时间冒充成该筛选范围的时间，故归零并在工具文本里省略。
-      onlineMs: filters === null
-        ? unionDuration(intervals, ONLINE_INTERVAL, startBoundary, endBoundary,
-            (interval) => onlineIntervalEnd(interval, current, endBoundary))
-        : 0,
-      activeMs: unionRanges(activeRanges.map((entry) => [entry.start, entry.end])),
+      onlineMs: durationIn(usage.online, range),
+      activeMs: durationIn(usage.active, range),
       activeSumMs,
-      taskMs: sumTaskUnion(topLevelRows, startBoundary, endBoundary),
+      taskMs: durationIn(usage.tasks, range),
       taskSumMs,
       taskCount: topLevelRows.length,
       taskRunning: topLevelRows.some((task) => task.running),
       sessions: taskSessions,
-      running,
-      activeRunning,
-      approximate: hasApproximateRecords(startBoundary, endBoundary, current, topLevelRows, filters),
+      running: isOpen(interval),
+      activeRunning: usage.activeRunning,
+      approximate: usage.approximate || topLevelRows.some((task) => task.approximate),
     }
     if (filters !== null) stats.filters = filters
     if (groupBy === 'workspace' || groupBy === 'session') {
       stats.groups = projectStatsGroups(workspaces, groupBy)
     }
-    if (analysis) return { ...stats, workspaces, trend: computeTrend(trendPeriod ?? requestedPeriod, current, weekStart, filters) }
-    stats.tasks = (filters === null ? taskRows : taskRows.filter(matchRow)).sort((left, right) => right.start - left.start)
+    if (analysis) return { ...stats, workspaces, trend }
+    stats.tasks = (filters === null ? taskRows : taskRows.filter((row) => matchesStatsFilter(row, filters)))
+      .sort((left, right) => right.start - left.start)
     if (view !== 'dashboard' && view !== 'details') return stats
-    // 子代理任务不进总计，但要能在父会话明细中看到：按 parentSessionId 交给页面
-    // 折叠展示，避免 RPC 直接暴露整张 tasks 原始明细。
-    // 子代理任务不进总计，是否露出明细由 Host 设置决定；页面只渲染拿到的行，
-    // 不自己判断开关，也不缓存一份业务状态副本。
-    const subagentTasks = currentSettings().showSubagents
+    // Host 按设置附带子代理摘要，页面通过 parentSessionId 折叠展示。
+    const subagentTasks = settings.showSubagents
       ? taskRows
           .filter((task) => task.origin === 'subagent' && task.parentSessionId !== null)
           .map((task) => ({
@@ -1053,11 +1054,7 @@ export function createDshTimespanDomain({ domain, clock }) {
     // 明细只需要工作区与会话；趋势和周期卡仅属于概览/趋势页，查询自定义
     // 历史范围时跳过这部分计算，避免「全部」范围重复扫描。
     if (view === 'details') return result
-    return {
-      ...result,
-      trend: computeTrend(requestedPeriod, current, weekStart, filters),
-      cycles: computeCycles(current, weekStart, filters),
-    }
+    return { ...result, trend, cycles }
   }
 
   /** 固定一次 Host 采样时刻。趋势、汇总和会话来源都使用同一查询窗口。 */
@@ -1101,47 +1098,45 @@ export function createDshTimespanDomain({ domain, clock }) {
     if (from > to) throw new Error('queryDailySeries 的 from 不能晚于 to')
 
     const current = now()
-    const calendar = localDayRange(from, to)
-    const days = calendar.days.map((day) => {
-      const taskRows = projectTasks(day.from, day.to, current)
-      const topLevelRows = taskRows.filter((task) => task.origin !== 'subagent')
-      const activeRanges = projectActiveRanges(day.from, day.to, current)
-      const onlineMs = unionDuration(intervals, ONLINE_INTERVAL, day.from, day.to,
-        (interval) => onlineIntervalEnd(interval, current, day.to))
-      const activeMs = unionRanges(activeRanges.map((entry) => [entry.start, entry.end]))
-      const taskMs = sumTaskUnion(topLevelRows, day.from, day.to)
-      return {
-        dateKey: day.dateKey,
-        from: day.from,
-        to: day.to,
-        onlineMs,
-        activeMs,
-        taskMs,
-        hasObservations: onlineMs > 0 || activeMs > 0 || topLevelRows.length > 0,
-      }
-    })
-    const observedDays = days.filter((day) => day.hasObservations)
-    const onlineMs = observedDays.reduce((total, day) => total + day.onlineMs, 0)
-    const activeMs = observedDays.reduce((total, day) => total + day.activeMs, 0)
-    const taskMs = observedDays.reduce((total, day) => total + day.taskMs, 0)
-    const activeDays = observedDays.filter((day) => day.activeMs > 0).length
+    const { range, days } = localDayRange(from, to)
+    // Date 可表示的最后一天没有次日零点。该桶的无效上界不能使之前的有效日期丢失。
+    const openCalendarEnd = days.length > 0 && !Number.isFinite(range.to)
+    const usage = collectUsageRanges(openCalendarEnd ? { from: range.from, to } : range, current)
+    fillDurations(days, usage.online, 'onlineMs')
+    fillDurations(days, usage.active, 'activeMs')
+    fillDurations(days, usage.tasks, 'taskMs', true)
+    // 保持原版该桶的不可计算值（RPC 序列化为 null）。
+    if (openCalendarEnd && usage.hasActiveRecords) days.at(-1).activeMs = NaN
+
+    let onlineMs = 0
+    let activeMs = 0
+    let taskMs = 0
+    let activeDays = 0
+    let observedDays = 0
     let peak = null
-    for (const day of observedDays) {
+    for (const day of days) {
+      day.hasObservations = day.hasObservations || day.onlineMs > 0 || day.activeMs > 0
+      if (!day.hasObservations) continue
+      observedDays += 1
+      onlineMs += day.onlineMs
+      activeMs += day.activeMs
+      taskMs += day.taskMs
       if (day.activeMs <= 0) continue
+      activeDays += 1
       if (peak === null || day.activeMs > peak.activeMs) {
         peak = { dateKey: day.dateKey, activeMs: day.activeMs }
       }
     }
     return {
-      range: calendar.range,
+      range,
       days,
       summary: {
         onlineMs,
         activeMs,
         taskMs,
         activeDays,
-        observedDays: observedDays.length,
-        dailyAverageActiveMs: observedDays.length > 0 ? Math.round(activeMs / observedDays.length) : 0,
+        observedDays,
+        dailyAverageActiveMs: observedDays > 0 ? Math.round(activeMs / observedDays) : 0,
         peak,
       },
     }
@@ -1150,14 +1145,16 @@ export function createDshTimespanDomain({ domain, clock }) {
   /**
    * 把工具传入的工作区/会话名称解析成稳定 ID。优先精确 ID，其次大小写不敏感的
    * 完整标题匹配；重名不算匹配，避免把两个同名工作区悄悄合并成一份统计。
-   * 返回结构只包含查询需要的身份与状态，不读也不改任何设置。
+   * 仅当需要筛选时保留两张表的快照，供全历史匹配和本次窗口投影复用。
    */
-  function resolveStatsFilters(workspace, session, exactId = false) {
+  function statsSource(workspace, session, exactId) {
     const requestedWorkspace = exactId ? workspace : normalizeFilterText(workspace)
     const requestedSession = exactId ? session : normalizeFilterText(session)
-    if (requestedWorkspace === null && requestedSession === null) return null
+    if (requestedWorkspace === null && requestedSession === null) return { filters: null }
 
-    const index = collectDimensionIndex()
+    const taskEntries = [...tasks.entries()]
+    const intervalEntries = [...intervals.entries()]
+    const index = collectDimensionIndex(taskEntries, intervalEntries)
     const result = {
       workspace: null,
       session: null,
@@ -1192,10 +1189,10 @@ export function createDshTimespanDomain({ domain, clock }) {
     ) {
       result.mismatch = true
     }
-    return result
+    return { filters: result, taskEntries, intervalEntries }
   }
 
-  function collectDimensionIndex() {
+  function collectDimensionIndex(taskEntries, intervalEntries) {
     const workspaces = new Map()
     const sessions = new Map()
 
@@ -1229,8 +1226,8 @@ export function createDshTimespanDomain({ domain, clock }) {
       }
     }
 
-    for (const [, task] of tasks.entries()) visit(task)
-    for (const [, interval] of intervals.entries()) visit(interval)
+    for (const [, task] of taskEntries) visit(task)
+    for (const [, interval] of intervalEntries) visit(interval)
     return { workspaces: [...workspaces.values()], sessions: [...sessions.values()] }
   }
 
@@ -1628,65 +1625,119 @@ export function createDshTimespanDomain({ domain, clock }) {
     })
   }
 
-  /** 三张周期卡：一次查询同时给出今日/本周/本月的轻量汇总。 */
-  function computeCycles(current, weekStartsOn, filters = null) {
+  /** 主窗口、趋势和三张周期卡共用同一份时间并集。 */
+  function projectStatsWindows(range, current, source, trend, cycles) {
+    let periodFrom = Infinity
+    for (const bucket of trend) periodFrom = Math.min(periodFrom, bucket.from)
+    for (const cycle of cycles) periodFrom = Math.min(periodFrom, cycle.from)
+    const usage = collectUsageRanges(range, current, { ...source, periodFrom, cycles })
+    fillDurations(trend, usage.active, 'activeMs')
+    fillDurations(trend, usage.tasks, 'taskMs')
+    for (const cycle of cycles) {
+      cycle.onlineMs = durationIn(usage.online, cycle)
+      cycle.activeMs = durationIn(usage.active, cycle)
+      cycle.taskMs = durationIn(usage.tasks, cycle)
+    }
+    return usage
+  }
+
+  /**
+   * 两张表各遍历一次。热图只需要时间并集，统计查询还要按原顺序保留主窗口明细。
+   * 已收口的记录可直接引用，排序和合并只改本次查询的数组。
+   */
+  function collectUsageRanges({ from, to }, current, stats = null) {
+    const filters = stats?.filters ?? null
+    const periodFrom = stats?.periodFrom ?? Infinity
+    const online = []
+    const active = []
+    const taskRanges = []
+    const activeRows = []
+    const taskRows = []
+    let hasActiveRecords = false
+    let activeRunning = false
+    let approximate = false
+
+    for (const [, interval] of stats?.intervalEntries ?? intervals.entries()) {
+      const isActive = interval.type === ACTIVE_INTERVAL
+      if (!isActive && interval.type !== ONLINE_INTERVAL) continue
+      if (filters !== null && (!isActive || !matchesStatsFilter(interval, filters))) continue
+      if (isActive) hasActiveRecords = true
+      const open = isOpen(interval)
+      let end = interval.end
+      if (open && isActive) {
+        // 当前前台状态不受所查历史范围限制。心跳过期后只计到最后一次上报。
+        const fresh = current - interval.lastHeartbeat <= ACTIVE_HEARTBEAT_STALE_MS
+        if (fresh) activeRunning = true
+        end = fresh ? current : interval.lastHeartbeat
+      } else if (open) {
+        end = onlineIntervalEnd(interval, current)
+      }
+      if (stats !== null && interval.approximate === true) {
+        // 近似标记按闭区间判断；开放在线记录仍以墙钟判断观测，时长另用校正端点。
+        const observedEnd = open && !isActive ? current : end
+        if (interval.start <= to && observedEnd >= from) approximate = true
+      }
+      if (end <= interval.start) continue
+      const inWindow = interval.start < to && end > from
+      const inPeriod = interval.start < current && end > periodFrom
+      if (!inWindow && !inPeriod) continue
+      const ranges = isActive ? active : online
+      ranges.push(open ? { start: interval.start, end } : interval)
+      if (stats !== null && isActive && inWindow && to > from) {
+        activeRows.push({
+          start: Math.max(interval.start, from),
+          end: Math.min(end, to),
+          sessionId: interval.sessionId ?? null,
+          workspaceId: interval.workspaceId ?? null,
+          workspaceTitle: interval.workspaceTitle ?? null,
+          sessionTitle: interval.sessionTitle ?? null,
+          approximate: interval.approximate === true,
+        })
+      }
+    }
+
+    for (const [id, task] of stats?.taskEntries ?? tasks.entries()) {
+      const running = isOpenTask(task)
+      // 回填逐事件重放，尚未收口的任务不能从历史起点一直延伸到现在。
+      if (running && task.source === 'backfill') continue
+      const end = running ? runningTaskEnd(task, current) : task.end
+      if (end < task.start) continue
+      const inWindow = task.start <= to && end >= from
+      const inPeriod = task.start <= current && end >= periodFrom
+      if (!inWindow && !inPeriod) continue
+      // 筛选后的明细仍要按父会话附带子代理摘要。其它未匹配任务不需要计算构成。
+      const subagent = task.origin === 'subagent'
+      if (!subagent && !matchesStatsFilter(task, filters)) continue
+      if (stats !== null && inWindow) taskRows.push(projectTask(id, task, from, to, end))
+      if (subagent) continue
+      // 时长合并前按原任务计数。单点任务也算一次，跨午夜的任务可触及相邻两天。
+      if (stats?.cycles && inPeriod) {
+        for (const cycle of stats.cycles) {
+          if (task.start > cycle.to || end < cycle.from) continue
+          cycle.taskCount += 1
+          if (running) cycle.taskRunning = true
+        }
+      }
+      taskRanges.push(running ? { start: task.start, end } : task)
+    }
+    return {
+      online: mergeRanges(online),
+      active: mergeRanges(active),
+      tasks: mergeRanges(taskRanges),
+      activeRows, taskRows, hasActiveRecords, activeRunning, approximate,
+    }
+  }
+
+  function cycleWindows(current, weekStartsOn) {
     const cycles = {}
     for (const cycle of PERIODS) {
-      const bounds = periodRange(cycle, current, { weekStartsOn })
-      const to = Math.min(bounds.to, current)
-      const ranges = projectActiveRanges(bounds.from, to, current).filter((row) => matchesStatsFilter(row, filters))
-      const rows = projectTasks(bounds.from, to, current).filter(
-        (task) => task.origin !== 'subagent' && matchesStatsFilter(task, filters),
-      )
+      const { from, to } = periodRange(cycle, current, { weekStartsOn })
       cycles[cycle] = {
-        from: bounds.from,
-        to,
-        onlineMs: filters === null
-          ? unionDuration(intervals, ONLINE_INTERVAL, bounds.from, to,
-              (interval) => onlineIntervalEnd(interval, current, to))
-          : 0,
-        activeMs: unionRanges(ranges.map((entry) => [entry.start, entry.end])),
-        taskMs: sumTaskUnion(rows, bounds.from, to),
-        taskCount: rows.length,
-        taskRunning: rows.some((task) => task.running),
+        from, to: Math.min(to, current),
+        onlineMs: 0, activeMs: 0, taskMs: 0, taskCount: 0, taskRunning: false,
       }
     }
     return cycles
-  }
-
-  /** 把活跃区间裁剪到查询窗口并带上归属；开放区间按心跳容忍期收口。 */
-  function projectActiveRanges(from, to, current) {
-    const ranges = []
-    for (const [, interval] of intervals.entries()) {
-      if (interval.type !== ACTIVE_INTERVAL) continue
-      const rawEnd = interval.end ?? activeIntervalEnd(interval, current, to)
-      const start = Math.max(interval.start, from)
-      const end = Math.min(rawEnd, to)
-      if (end <= start) continue
-      ranges.push({
-        start,
-        end,
-        sessionId: interval.sessionId ?? null,
-        workspaceId: interval.workspaceId ?? null,
-        workspaceTitle: interval.workspaceTitle ?? null,
-        sessionTitle: interval.sessionTitle ?? null,
-        approximate: interval.approximate === true,
-      })
-    }
-    return ranges
-  }
-
-  /** 查询窗口内是否存在按最后心跳/最后事件推断出来的近似记录。 */
-  function hasApproximateRecords(from, to, current, taskRows, filters = null) {
-    for (const [, interval] of intervals.entries()) {
-      if (interval.approximate !== true) continue
-      if (filters !== null && (interval.type === ONLINE_INTERVAL || !matchesStatsFilter(interval, filters))) continue
-      const end = interval.end ?? (interval.type === ACTIVE_INTERVAL
-        ? activeIntervalEnd(interval, current, to)
-        : Math.min(current, to))
-      if (interval.start <= to && end >= from) return true
-    }
-    return taskRows.some((task) => task.approximate === true)
   }
 
   /**
@@ -1724,7 +1775,7 @@ export function createDshTimespanDomain({ domain, clock }) {
 
     for (const range of activeRanges) {
       const row = ensureSession(range.sessionId)
-      row.activeRanges.push([range.start, range.end])
+      row.activeRanges.push(range)
       row.lastActivityAt = Math.max(row.lastActivityAt, range.end)
       row.approximate = row.approximate || range.approximate === true
       if (range.sessionTitle !== null) row.sessionTitle = range.sessionTitle
@@ -1741,7 +1792,7 @@ export function createDshTimespanDomain({ domain, clock }) {
     }
 
     for (const row of sessions.values()) {
-      row.activeMs = unionRanges(row.activeRanges)
+      row.activeMs = mergeRanges(row.activeRanges).reduce((sum, range) => sum + (range.end - range.start), 0)
       delete row.activeRanges
     }
 
@@ -1792,56 +1843,17 @@ export function createDshTimespanDomain({ domain, clock }) {
     return rows
   }
 
-  /** 趋势桶的活跃与任务双系列；桶之间互不重叠，裁剪后可直接相加。 */
-  function computeTrend(period, current, weekStartsOn, filters = null) {
-    if (period === null) return []
-    return computeTrendBuckets(trendBuckets(period, current, { weekStartsOn }), current, filters)
-  }
-
-  function computeTrendBuckets(buckets, current, filters = null) {
-    return buckets.map((bucket) => {
-      if (bucket.to <= bucket.from) return { ...bucket, activeMs: 0, taskMs: 0 }
-      const ranges = projectActiveRanges(bucket.from, bucket.to, current).filter((row) =>
-        matchesStatsFilter(row, filters),
-      )
-      const rows = projectTasks(bucket.from, bucket.to, current).filter(
-        (task) => task.origin !== 'subagent' && matchesStatsFilter(task, filters),
-      )
-      return {
-        ...bucket,
-        activeMs: unionRanges(ranges.map((entry) => [entry.start, entry.end])),
-        taskMs: sumTaskUnion(rows, bucket.from, bucket.to),
-      }
-    })
-  }
-
-  /** 查询窗口内的全部任务；子代理是否计入由调用方按口径过滤。 */
-  function projectTasks(from, to, current) {
-    const rows = []
-    for (const [id, task] of tasks.entries()) {
-      // 回填是逐事件重放：turn/start 已写、turn/end 还没写的半成品任务如果
-      // 在这里露出，会被当成从历史起点一直运行到当前的巨型任务。它们会在
-      // 会话重放结束时按日志时间收口，收口前一律不参与统计。
-      if (task.source === 'backfill' && isOpenTask(task)) continue
-      if (!taskOverlaps(task, from, to, current)) continue
-      const projected = projectTask({ ...task, id }, from, to, current)
-      if (projected !== null) rows.push(projected)
-    }
-    return rows
-  }
-
-  function projectTask(task, from, to, current) {
+  function projectTask(id, task, from, to, projectedEnd) {
     const running = isOpenTask(task)
-    const rawEnd = running ? Math.min(current, to, runningTaskEnd(task, current)) : task.end
+    const rawEnd = running ? Math.min(projectedEnd, to) : projectedEnd
     const start = Math.max(task.start, from)
     const end = Math.min(rawEnd, to)
-    if (end < start) return null
     const hasBreakdown = task.hasBreakdown !== false
     const breakdown = hasBreakdown
       ? computeTaskBreakdown(task.segments, start, end)
       : emptyBreakdown()
     return {
-      id: task.id,
+      id,
       key: task.key ?? logicalTaskKey(task.sessionId, task.turn),
       sessionId: task.sessionId,
       turn: task.turn,
@@ -1899,29 +1911,23 @@ export function createDshTimespanDomain({ domain, clock }) {
     return [...groups.values()].sort((left, right) => right.taskMs - left.taskMs)
   }
 
-  function activeIntervalEnd(interval, current, endBoundary) {
-    if (current - interval.lastHeartbeat <= ACTIVE_HEARTBEAT_STALE_MS) return Math.min(current, endBoundary)
-    return Math.min(interval.lastHeartbeat, endBoundary)
-  }
-
   /**
    * 开放在线区间的投影结束时刻。正常情况下延伸到当前墙钟；如果墙钟比
    * 进程单调时钟多走了太多（系统时钟向前跳跃），只延伸到「最后心跳 +
    * 真实经过的 uptime」，避免一次查询看到几天甚至几年的在线时长。
    * 旧记录没有单调时钟读数时保持原有墙钟行为。
    */
-  function onlineIntervalEnd(interval, current, endBoundary) {
-    const wallEnd = Math.min(current, endBoundary)
+  function onlineIntervalEnd(interval, current) {
     const last = interval.lastHeartbeat
     const lastUptime = interval.lastHeartbeatUptime
-    if (!Number.isFinite(last) || !Number.isFinite(lastUptime)) return wallEnd
+    if (!Number.isFinite(last) || !Number.isFinite(lastUptime)) return current
     const wallElapsed = current - last
-    if (wallElapsed <= ONLINE_CLOCK_JUMP_GUARD_MS) return wallEnd
+    if (wallElapsed <= ONLINE_CLOCK_JUMP_GUARD_MS) return current
     const monotonicElapsed = Math.max(0, uptimeMs() - lastUptime)
     if (wallElapsed > monotonicElapsed + CLOCK_DRIFT_TOLERANCE_MS) {
-      return Math.min(last + monotonicElapsed, endBoundary)
+      return last + monotonicElapsed
     }
-    return wallEnd
+    return current
   }
 
   /** 插件卸载时正常收口；崩溃时由下一次 start() 按最后心跳收口。 */
@@ -2281,20 +2287,6 @@ function isOpenTask(task) {
   return task !== undefined && task !== null && (task.end === null || task.end === undefined)
 }
 
-function taskOverlaps(task, from, to, current) {
-  const end = isOpenTask(task) ? Math.min(current, to) : task.end
-  // 零时长任务（turn/start 与 turn/end 同毫秒）也应出现在任务数与列表中；
-  // 这里用闭区间判断重叠，时长统计仍会在 sumTaskUnion 中自然为 0。
-  return task.start <= to && end >= from
-}
-
-/** 任务总览按时间并集统计：多个会话并发运行时不重复计入同一段时间。 */
-function sumTaskUnion(rows, from, to) {
-  return unionRanges(
-    rows.map((row) => [Math.max(row.start, from), Math.min(row.end, to)]).filter(([start, end]) => end > start),
-  )
-}
-
 /**
  * 把任务的原始分段切成互不重叠的四类。
  *
@@ -2305,7 +2297,7 @@ function sumTaskUnion(rows, from, to) {
  * 实现用「边界扫描」：每个分段在起止点记一条类型增量，按时间点排序后逐段
  * 累加各类在用数量，再按优先级取最高的一类记账。这样每个分段只参与一次，
  * 复杂度 O(n log n)；旧写法在每个基本区间上对全部分段做覆盖判断，分段上千
- * 的任务会退化到 O(n²)（趋势桶与逐日序列每个桶都会重算一次，整页会明显卡）。
+ * 的任务会退化到 O(n²)。趋势桶、周期卡与逐日序列只消费端点，不需要任务构成。
  */
 function computeTaskBreakdown(segments, start, end) {
   const total = Math.max(0, end - start)
@@ -2353,38 +2345,46 @@ function computeTaskBreakdown(segments, start, end) {
   }
 }
 
-function unionRanges(ranges) {
-  const sorted = ranges.slice().sort((left, right) => left[0] - right[0] || left[1] - right[1])
-  let total = 0
-  let currentStart = null
-  let currentEnd = null
-  for (const [start, end] of sorted) {
-    if (currentStart === null) {
-      currentStart = start
-      currentEnd = end
-    } else if (start <= currentEnd) {
-      currentEnd = Math.max(currentEnd, end)
-    } else {
-      total += currentEnd - currentStart
-      currentStart = start
-      currentEnd = end
+/** 在查询独占的数组内压紧时间并集。原始记录和明细顺序保持不变。 */
+function mergeRanges(ranges) {
+  if (ranges.length < 2) return ranges
+  ranges.sort((left, right) => left.start - right.start)
+  let count = 0
+  for (let i = 0; i < ranges.length;) {
+    const first = ranges[i++]
+    let end = first.end
+    while (i < ranges.length && ranges[i].start <= end) {
+      end = Math.max(end, ranges[i++].end)
     }
+    ranges[count++] = end === first.end ? first : { start: first.start, end }
   }
-  if (currentStart !== null) total += currentEnd - currentStart
-  return total
+  ranges.length = count
+  return ranges
 }
 
-/** 把同类型区间按时间并集求和；重叠的多个 Client 区间不会重复计入。 */
-function unionDuration(intervals, type, from, to, openEnd) {
-  const ranges = []
-  for (const [, interval] of intervals.entries()) {
-    if (interval.type !== type) continue
-    const end = interval.end ?? openEnd(interval)
-    const lo = Math.max(interval.start, from)
-    const hi = Math.min(end, to)
-    if (hi > lo) ranges.push([lo, hi])
+/** 有序的时间并集与自然日或趋势桶同步推进，跨桶区间只累计各桶内的部分。 */
+function fillDurations(buckets, ranges, field, observeTasks = false) {
+  let first = 0
+  let previousFrom = -Infinity
+  for (const bucket of buckets) {
+    // 当地时间可能一次跳过多个小时，Date 归一化后的桶起点偶尔会回退。
+    if (bucket.from < previousFrom) first = 0
+    previousFrom = bucket.from
+    while (first < ranges.length && ranges[first].end < bucket.from) first += 1
+    bucket[field] = durationIn(ranges, bucket, first)
+    // 任务用闭区间判断观测。午夜的单点可触及相邻两天，贡献的时长均为零。
+    if (observeTasks) bucket.hasObservations = first < ranges.length && ranges[first].start <= bucket.to
   }
-  return unionRanges(ranges)
+}
+
+function durationIn(ranges, { from, to }, first = 0) {
+  let total = 0
+  for (let i = first; i < ranges.length && ranges[i].start < to; i += 1) {
+    const start = Math.max(from, ranges[i].start)
+    const end = Math.min(to, ranges[i].end)
+    if (end > start) total += end - start
+  }
+  return total
 }
 
 /**

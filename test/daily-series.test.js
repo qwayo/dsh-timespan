@@ -107,6 +107,177 @@ test('按天序列：跨午夜区间按 Host 本地自然日裁剪', async () =>
   })
 })
 
+test('按天序列：单点任务和恰好触及查询首尾午夜的任务只记观测', async () => {
+  const day = (n) => localTime(2026, 11, n)
+  const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock: createFakeClock(day(8)) })
+  await addTurn(service, 's', 1, day(2) - MINUTE, day(2))
+  await addTurn(service, 's', 2, day(4) + HOUR, day(4) + HOUR)
+  await addTurn(service, 's', 3, day(7), day(7))
+
+  // to 所在日也在范围内，最后一桶的右端点为 7 日零点。
+  const { days, summary } = service.queryDailySeries({ from: day(2), to: day(6) })
+  assert.deepEqual(days.map((day) => day.hasObservations), [true, false, true, false, true])
+  assert.ok(days.every((day) => day.taskMs === 0))
+  assert.equal(summary.observedDays, 3)
+})
+
+test('按天序列：按本地日界跨越夏令时和跳过的自然日', (t) => {
+  const previous = process.env.TZ
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
+  })
+  for (const [zone, year, month, first, last, hours] of [
+    ['America/New_York', 2026, 3, 7, 9, [24, 23, 24]],
+    ['Australia/Lord_Howe', 2026, 4, 4, 6, [24, 24.5, 24]],
+    ['Pacific/Apia', 2011, 12, 29, 31, [24, 24]],
+  ]) {
+    process.env.TZ = zone
+    const from = localTime(year, month, first)
+    const to = localTime(year, month, last)
+    const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock: createFakeClock(to) })
+    const series = service.queryDailySeries({ from, to })
+    assert.deepEqual(series.days.map((day) => (day.to - day.from) / HOUR), hours, zone)
+    assert.equal(series.days.at(-1).from, to, zone)
+    assert.deepEqual(series.range, { from, to: localTime(year, month, last + 1) }, zone)
+    for (const [index, day] of series.days.entries()) {
+      assert.equal(day.from, index === 0 ? from : series.days[index - 1].to, zone)
+    }
+  }
+})
+
+test('按天序列：乱序跨日记录分别取并集，空区间、回拨后尚未开始的记录和回填中的任务不计观测', async () => {
+  const midnight = localTime(2026, 11, 4)
+  const next = localTime(2026, 11, 5)
+  const domain = createMemoryDomain()
+  const service = createDshTimespanDomain({ domain, clock: createFakeClock(next + HOUR) })
+  const intervals = domain.table('intervals')
+  for (const [type, span] of [['online', HOUR], ['active', MINUTE + 0.25]]) {
+    await intervals.put(type + '-late', { type, start: midnight - span, end: midnight + 2 * span })
+    await intervals.put(type + '-early', { type, start: midnight - 2 * span, end: midnight + span })
+  }
+  await addTurn(service, 'late', 1, midnight - 1, midnight + 2)
+  await addTurn(service, 'early', 1, midnight - 2, midnight + 1)
+  await intervals.put('empty', { type: 'online', start: next, end: next })
+  const future = next + 2 * HOUR
+  await intervals.put('future', { type: 'active', start: future, end: null, lastHeartbeat: future })
+  await domain.table('tasks').put('future', { start: future, end: null })
+  await domain.table('tasks').put('pending', { start: next, end: null, source: 'backfill' })
+
+  const { days, summary } = service.queryDailySeries({ from: midnight - 1, to: next })
+  assert.deepEqual(days.map((day) => [day.onlineMs, day.activeMs, day.taskMs, day.hasObservations]), [
+    [2 * HOUR, 2 * MINUTE + 0.5, 2, true],
+    [2 * HOUR, 2 * MINUTE + 0.5, 2, true],
+    [0, 0, 0, false],
+  ])
+  assert.deepEqual(summary.peak, { dateKey: '2026-11-03', activeMs: 2 * MINUTE + 0.5 })
+  assert.equal(summary.dailyAverageActiveMs, 2 * MINUTE + 1)
+})
+
+test('按天序列：全年查询只遍历区间表和任务表各一次，不读取任务分段', (t) => {
+  const from = localTime(2026, 1, 1)
+  const to = localTime(2027, 1, 1)
+  let segmentReads = 0
+  const task = {
+    start: from, end: to, hasBreakdown: true,
+    get segments() {
+      segmentReads += 1
+      return []
+    },
+  }
+  // 直接返回记录引用，避免内存域的 structuredClone 自身触发分段读取。
+  // 合并重叠区间时也不能改写存储中的原始端点。
+  const tables = {
+    intervals: new Map([
+      ['late', Object.freeze({ type: 'online', start: from + MINUTE, end: to })],
+      ['early', Object.freeze({ type: 'online', start: from, end: from + HOUR })],
+    ]),
+    tasks: new Map([['task', Object.freeze(task)]]),
+  }
+  const memory = createMemoryDomain()
+  const domain = { ...memory, table: (name) => tables[name] ?? memory.table(name) }
+  const intervalReads = t.mock.method(tables.intervals, 'entries')
+  const taskReads = t.mock.method(tables.tasks, 'entries')
+  const service = createDshTimespanDomain({ domain, clock: createFakeClock(to) })
+
+  const { days, summary } = service.queryDailySeries({ from, to })
+  assert.equal(days.length, 366)
+  for (const day of days) {
+    const duration = Math.min(to, day.to) - day.from
+    assert.equal(day.onlineMs, duration, day.dateKey)
+    assert.equal(day.taskMs, duration, day.dateKey)
+  }
+  assert.equal(summary.onlineMs, to - from)
+  assert.equal(summary.taskMs, to - from)
+  assert.equal(summary.observedDays, 366, '任务结束的零点也算次年首日的观测')
+  assert.deepEqual({
+    intervals: intervalReads.mock.callCount(),
+    tasks: taskReads.mock.callCount(),
+    segments: segmentReads,
+  }, { intervals: 1, tasks: 1, segments: 0 })
+})
+
+test('按天序列：跨入年份 0 时，沿用单日查询的本地零点规则', () => {
+  const from = localTime(-1, 12, 31, 12)
+  const next = new Date(from)
+  next.setDate(next.getDate() + 1)
+  const to = next.getTime()
+  const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock: createFakeClock(to) })
+  const { days } = service.queryDailySeries({ from, to })
+  const single = service.queryDailySeries({ from: to, to })
+  assert.equal(days.length, 2)
+  assert.equal(days[1].from, single.range.from)
+  assert.equal(days[1].to, single.range.to)
+})
+
+test('按天序列：末日没有可表示的次日零点时，之前的有效日期仍能统计', async () => {
+  const limit = 8_640_000_000_000_000
+  const from = limit - 24 * HOUR
+  const domain = createMemoryDomain()
+  const service = createDshTimespanDomain({ domain, clock: createFakeClock(limit) })
+  await domain.table('intervals').put('active', { type: 'active', start: from, end: from + MINUTE })
+  await domain.table('tasks').put('task', { start: from, end: from + MINUTE })
+
+  const { days, summary } = service.queryDailySeries({ from, to: limit })
+  assert.equal(days[0].activeMs, MINUTE)
+  assert.equal(days[0].taskMs, MINUTE)
+  assert.ok(Number.isNaN(days.at(-1).activeMs), '沿用末日超出日历边界时的不可计算值')
+  assert.equal(days.at(-1).hasObservations, false)
+  assert.equal(summary.observedDays, 1)
+  assert.equal(summary.activeMs, MINUTE)
+  assert.equal(summary.taskMs, MINUTE)
+})
+
+test('开放区间：热图和仪表盘共用单调时钟校正与活跃心跳失效边界', async () => {
+  const start = localTime(2026, 11, 3, 8)
+  const now = start + 2 * HOUR
+  const clock = createFakeClock(now, MINUTE + 0.75)
+  const domain = createMemoryDomain()
+  const service = createDshTimespanDomain({ domain, clock })
+  await domain.table('intervals').put('online', {
+    type: 'online', start, end: null, lastHeartbeat: start, lastHeartbeatUptime: 0,
+  })
+  await domain.table('intervals').put('active', {
+    type: 'active', start: now - MINUTE, end: null, lastHeartbeat: now - 45_000,
+  })
+  await domain.table('tasks').put('running', {
+    sessionId: 's', turn: 1, start, end: null, startedUptime: 0, lastEventUptime: 1,
+  })
+
+  for (const [elapsed, activeMs] of [[0, MINUTE], [1, 15_000]]) {
+    clock.nowMs = now + elapsed
+    const stats = service.queryStats({ period: 'day', view: 'dashboard' })
+    const [day] = service.queryDailySeries({ from: now, to: now }).days
+    for (const row of [day, stats, stats.cycles.day]) {
+      assert.equal(row.onlineMs, MINUTE)
+      assert.equal(row.taskMs, MINUTE)
+      assert.equal(row.activeMs, activeMs)
+    }
+    assert.equal(stats.activeRunning, elapsed === 0)
+    assert.equal(stats.taskRunning, true)
+  }
+})
+
 test('范围汇总：无观测日期标 false，日均活跃只按有观测的日期计算', async () => {
   const start = localTime(2026, 11, 2, 0, 0)
   const clock = createFakeClock(start, 0)

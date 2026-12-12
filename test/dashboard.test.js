@@ -1,9 +1,8 @@
 /**
  * 票 04：日/周/月仪表盘的领域行为测试。
  *
- * 测试缝沿用规格《Testing Decisions》约定的唯一公共入口 queryStats：用假时钟
- * 与内存域注入 presence / session 事件，只断言对外可观察的数值与范围，不读
- * 存储表、不调用私有函数。时间一律用本地时间构造，避免测试依赖机器时区。
+ * 用假时钟与内存域注入 presence / session 事件，通过公共查询入口断言结果。
+ * 性能回归用例在内存域统计读取次数。时间一律用本地时间构造，避免依赖机器时区。
  */
 
 import assert from 'node:assert/strict'
@@ -160,6 +159,25 @@ test('趋势桶：日按小时、周按天、月按当月天数，双系列与�
   assert.equal(month.trend[0].from, localTime(2026, 11, 1, 0, 0))
 })
 
+test('趋势桶：时区跳变使小时桶起点回退时，仍按每个桶自身的边界统计', async (t) => {
+  const previous = process.env.TZ
+  t.after(() => {
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
+  })
+  // Casey 当地在 00:01 跳过三小时。构造不存在的 01:00 会落到 04:00。
+  process.env.TZ = 'Antarctica/Casey'
+  const at = (hour, minute = 0) => localTime(2020, 10, 4, hour, minute)
+  const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock: createFakeClock(at(10)) })
+  await addTurn(service, 'session', 1, at(4, 10), at(4, 30))
+
+  const { trend } = service.queryStats({ period: 'day', view: 'dashboard' })
+  assert.equal(trend[4].taskMs, 20 * MINUTE)
+  for (const { from, to, taskMs } of trend) {
+    assert.equal(taskMs, service.queryStats({ from, to }).taskMs)
+  }
+})
+
 test('工作区→会话明细：两种口径、占比、最近活动与会话展开自洽', async () => {
   const t0 = localTime(2026, 11, 4, 10, 0)
   const clock = createFakeClock(t0, 0)
@@ -293,6 +311,103 @@ test('周期卡：一次查询同时给出今日/本周/本月三个周期的活
   assert.equal(stats.cycles.week.from, mondayOf(now))
   assert.equal(stats.cycles.month.from, localTime(2026, 11, 1, 0, 0))
   assert.equal(stats.cycles.week.taskCount, 2)
+})
+
+test('仪表盘：两张表各取一次快照，只有主明细读取任务分段', (t) => {
+  const clock = createFakeClock(localTime(2026, 12, 1, 10, 30))
+  const tables = { intervals: new Map(), tasks: new Map() }
+  const segmentReads = []
+  // 周二恰逢月初，周一的任务只出现在本周卡片。今天的任务跨两个小时桶。
+  for (const [sessionId, start] of [
+    ['monday', localTime(2026, 11, 30, 9)],
+    ['today', localTime(2026, 12, 1, 9, 50)],
+  ]) {
+    const end = start + 20 * MINUTE
+    const segments = [{ type: 'tool', start: start + MINUTE, end }]
+    // 只记录实际遍历分段的会话，浅拷贝任务时不计数。
+    segments[Symbol.iterator] = () => {
+      segmentReads.push(sessionId)
+      return segments.values()
+    }
+    tables.intervals.set(sessionId, { sessionId, type: 'active', start, end: start + MINUTE })
+    tables.tasks.set(sessionId, { sessionId, turn: 1, start, end, segments })
+  }
+  const memory = createMemoryDomain()
+  const domain = { ...memory, table: (name) => tables[name] ?? memory.table(name) }
+  const intervalReads = t.mock.method(tables.intervals, 'entries')
+  const taskReads = t.mock.method(tables.tasks, 'entries')
+  const service = createDshTimespanDomain({ domain, clock })
+
+  const stats = service.queryStats({ period: 'day', view: 'dashboard' })
+  assert.equal(stats.tasks[0].toolMs, 19 * MINUTE)
+  assert.equal(stats.trend[9].taskMs, 10 * MINUTE)
+  assert.equal(stats.trend[10].taskMs, 10 * MINUTE)
+  assert.equal(stats.cycles.week.activeMs, 2 * MINUTE)
+  assert.equal(stats.cycles.month.activeMs, MINUTE)
+  assert.equal(stats.cycles.week.taskMs, 40 * MINUTE)
+  assert.equal(stats.cycles.month.taskMs, 20 * MINUTE)
+  assert.deepEqual({
+    intervals: intervalReads.mock.callCount(),
+    tasks: taskReads.mock.callCount(),
+    segments: segmentReads,
+  }, { intervals: 1, tasks: 1, segments: ['today'] })
+
+  // 当前日之外的会话仍可按 ID 匹配，但当天另一会话的分段不应再被读取。
+  const filtered = service.queryStats({ period: 'day', view: 'dashboard', session: 'monday', filterById: true })
+  assert.equal(filtered.filters.session.status, 'matched')
+  assert.equal(filtered.taskCount, 0)
+  assert.equal(filtered.cycles.week.taskCount, 1)
+  assert.equal(filtered.cycles.week.taskMs, 20 * MINUTE)
+  assert.equal(filtered.cycles.week.activeMs, MINUTE)
+  assert.equal(intervalReads.mock.callCount(), 2)
+  assert.equal(taskReads.mock.callCount(), 2)
+  assert.deepEqual(segmentReads, ['today'])
+})
+
+test('仪表盘：历史明细与当前趋势、周期卡分别裁剪，只给截止时间也保留历史', async () => {
+  const now = localTime(2026, 12, 1, 10, 30)
+  const clock = createFakeClock(now - 30_000, HOUR - 30_000)
+  const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock })
+  await service.start()
+  await service.recordPresence(foregroundPresence(clock.nowMs))
+  clock.nowMs = now
+  clock.uptimeMsValue = HOUR
+  const from = localTime(2026, 10, 15, 9)
+  const to = from + 15 * MINUTE
+  await addTurn(service, 'history', 1, from - MINUTE, to + MINUTE)
+  await addTurn(service, 'today', 1, now - 5 * MINUTE, now)
+
+  for (const [range, minutes] of [[{ from, to }, 15], [{ to }, 16]]) {
+    const stats = service.queryStats({ ...range, period: 'day', view: 'dashboard' })
+    assert.deepEqual(stats.tasks.map((task) => task.sessionId), ['history'])
+    assert.equal(stats.taskMs, minutes * MINUTE)
+    assert.equal(stats.onlineMs, 0)
+    assert.equal(stats.activeMs, 0)
+    assert.equal(stats.activeRunning, true, '当前的活跃状态不受历史查询范围影响')
+    assert.equal(stats.trend[10].activeMs, 30_000)
+    assert.equal(stats.trend[10].taskMs, 5 * MINUTE)
+    assert.equal(stats.cycles.day.onlineMs, HOUR)
+    assert.equal(stats.cycles.month.taskMs, 5 * MINUTE)
+  }
+})
+
+test('任务边界：仪表盘计入触及窗口两端的任务，回顾按半开窗口取样', async () => {
+  const from = localTime(2026, 12, 1)
+  const now = from + HOUR
+  const service = createDshTimespanDomain({ domain: createMemoryDomain(), clock: createFakeClock(now) })
+  await service.start()
+  await addTurn(service, 'ending', 1, from - MINUTE, from)
+  await addTurn(service, 'instant', 1, from, from)
+  await service.recordSessionEvent({ sessionId: 'starting', event: { type: 'turn/start', time: now, data: { turn: 1 } } })
+
+  const stats = service.queryStats({ period: 'day', view: 'dashboard' })
+  assert.equal(stats.taskCount, 3)
+  assert.equal(stats.cycles.day.taskCount, 3)
+  assert.equal(stats.cycles.day.taskRunning, true)
+  assert.equal(stats.cycles.day.taskMs, 0)
+  assert.ok(stats.trend.every((bucket) => bucket.taskMs === 0))
+  const analysis = service.queryAnalysisInput({ period: 'day', at: now })
+  assert.deepEqual(analysis.sessions.map((session) => session.sessionId), ['instant'])
 })
 
 test('summary 视图：侧边栏读取保持轻量，不携带趋势与工作区', async () => {
