@@ -60,9 +60,12 @@ function dateItemKey(scheduleId, date) {
   return JSON.stringify([scheduleId, date])
 }
 
+function itemEntries(plan) {
+  return plan.items.map((item) => [dateItemKey(item.scheduleId, item.date), item])
+}
+
 function itemIndex(plan) {
-  const entries = plan.items.map((item) => [dateItemKey(item.scheduleId, item.date), item])
-  const records = new Map(entries)
+  const records = new Map(itemEntries(plan))
   return {
     get(scheduleId, date) {
       return records.get(dateItemKey(scheduleId, date))
@@ -76,6 +79,8 @@ function itemIndex(plan) {
         updates.delete(key)
         updates.set(key, { scheduleId, date, title, startTime, endTime, ...result })
       }
+      // 正常记录按索引插入顺序写回。若传入重复键，仍保留所有未替换的原记录。
+      const entries = records.size === plan.items.length ? records : itemEntries(plan)
       const next = []
       for (const [key, item] of entries) {
         if (!updates.has(key)) next.push(item)
