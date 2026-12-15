@@ -100,6 +100,22 @@ export function normalizeBackfillStatus(value) {
   }
 }
 
+/**
+ * 清空数据或导入备份后，结束当前回填事件并阻止同版本自动重扫。
+ * 保留通知记录和事件代次，后者可能超过通知条数，也可能只在旧 eventId 中。
+ */
+export function backfillAfterClearOrImport(value, at) {
+  const { eventSeq, notices } = normalizeBackfillStatus(value)
+  return normalizeBackfillStatus({
+    status: 'done',
+    version: BACKFILL_VERSION,
+    updatedAt: at,
+    clearedAt: at,
+    eventSeq,
+    notices,
+  })
+}
+
 function eventSeqOf(eventId) {
   const match = /^backfill_(\d+)_v\d+$/.exec(eventId)
   return match === null ? 0 : Number(match[1])

@@ -379,6 +379,44 @@ test('导入：回填状态收口为 done + 当前版本，dataGeneration 逐次
   assert.equal(second.dataGeneration, first.dataGeneration + 1, '每次导入都递增 dataGeneration')
 })
 
+test('导入：结束当前回填事件，保留已读通知与后续事件代次', async () => {
+  const t0 = localTime(2026, 11, 4, 10, 0)
+  const { clock, service } = await startedService(t0)
+  const load = async () => []
+  // 通知只留最近 20 条，下一代事件不能仅靠剩余条数推算。
+  for (let i = 0; i < 21; i++) await service.backfill(load, { force: true })
+  const before = await service.markBackfillRead(service.getBackfillStatus().eventId)
+  assert.ok(before.eventSeq > before.notices.length)
+
+  clock.nowMs += MINUTE
+  await service.importData(makePayload())
+  const restored = service.getBackfillStatus()
+  assert.equal(restored.eventId, '')
+  assert.equal(restored.readEventId, '')
+  assert.equal(restored.readAt, 0)
+  assert.equal(restored.clearedAt, clock.nowMs)
+  assert.deepEqual(restored.notices, before.notices)
+
+  const next = await service.backfill(load, { force: true })
+  assert.equal(next.eventKind, 'clear')
+  assert.equal(next.eventSeq, before.eventSeq + 1)
+  assert.notEqual(next.eventId, before.eventId)
+})
+
+test('导入：已有在线区间时沿用原区间继续心跳', async () => {
+  const t0 = localTime(2026, 11, 4, 10, 0)
+  const { clock, service } = await startedService(t0)
+  const [original] = (await exported(service)).intervals
+  clock.nowMs += MINUTE
+  await service.importData(makePayload())
+  clock.nowMs += MINUTE
+  clock.uptimeMsValue = 2 * MINUTE
+  await service.recordPresence({ at: clock.nowMs })
+
+  const { intervals } = await exported(service)
+  assert.deepEqual(intervals, [{ ...original, lastHeartbeat: clock.nowMs, lastHeartbeatUptime: clock.uptimeMsValue }])
+})
+
 test('导入：空数据在全新空域导入后重开一条在线区间', async () => {
   const t0 = localTime(2026, 11, 4, 10, 0)
   // 刻意不调用 start()：域里没有任何区间，用来触发「合并后 intervals 为空」。

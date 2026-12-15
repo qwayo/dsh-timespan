@@ -20,7 +20,7 @@ import {
   periodRange,
   trendBuckets,
 } from './periods.js'
-import { BACKFILL_VERSION, normalizeBackfillStatus, planBackfillSession } from './backfill.js'
+import { BACKFILL_VERSION, backfillAfterClearOrImport, normalizeBackfillStatus, planBackfillSession } from './backfill.js'
 import { emptyAnalysisState, parseAnalysisReport, parseAnalysisReports, parseAnalysisRequest, parseAnalysisSnapshot } from './domain-spec.js'
 import {
   applyManualTimerAction,
@@ -373,7 +373,7 @@ export function createDshTimespanDomain({ domain, clock }) {
     return { bootId, start: startAt }
   }
 
-  /** 建立一段新的在线区间；启动与时钟跳变断点共用同一记录形状。 */
+  /** 启动、时钟跳变、清空数据或导入后重开在线区间时共用同一记录形状。 */
   async function openOnlineInterval(startAt, at) {
     const bootId = createRecordId('boot', at)
     await intervals.put(bootId, {
@@ -1414,21 +1414,10 @@ export function createDshTimespanDomain({ domain, clock }) {
       presenceByClient.clear()
       dataGeneration += 1
 
-      const bootId = createRecordId('boot', at)
-      await intervals.put(bootId, {
-        id: bootId,
-        type: ONLINE_INTERVAL,
-        start: at,
-        end: null,
-        lastHeartbeat: at,
-        lastHeartbeatUptime: uptimeMs(),
-        ...EMPTY_ATTRIBUTION,
-        approximate: false,
-        source: 'live',
-      })
+      const bootId = await openOnlineInterval(at, at)
 
       const meta = readMeta()
-      const previousBackfill = normalizeBackfillStatus(meta.backfill)
+      const backfill = backfillAfterClearOrImport(meta.backfill, at)
       const previousPlan = parseTimePlan(meta.timePlan)
       await domain.global.set({
         ...meta,
@@ -1438,24 +1427,7 @@ export function createDshTimespanDomain({ domain, clock }) {
         // installTime 是插件启用时间，不属于统计数据，清空后保持原值。
         currentBootId: bootId,
         lastHeartbeat: at,
-        // 清空结束当前完成事件，但不抹掉通知记录；clearedAt 让下一次真正
-        // 发生的回填（手动重试或版本升级）被识别为「清空后重新回填」。
-        backfill: normalizeBackfillStatus({
-          ...previousBackfill,
-          status: 'done',
-          version: BACKFILL_VERSION,
-          scanned: 0,
-          total: 0,
-          tasksWritten: 0,
-          error: null,
-          updatedAt: at,
-          eventId: '',
-          eventKind: '',
-          eventAt: 0,
-          readEventId: '',
-          readAt: 0,
-          clearedAt: at,
-        }),
+        backfill,
       })
       return { clearedAt: at, intervalsRemoved, tasksRemoved, planSchedulesRemoved: previousPlan.schedules.length, planItemsRemoved: previousPlan.items.length }
     })
@@ -1559,48 +1531,19 @@ export function createDshTimespanDomain({ domain, clock }) {
       const settings = restoreSettings
         ? mergeSettings(meta.settings, payload.settings)
         : currentSettings()
-      const previousBackfill = normalizeBackfillStatus(meta.backfill)
+      const backfill = backfillAfterClearOrImport(meta.backfill, at)
       const timer = meta.timer ?? emptyManualTimer()
       const nextMeta = {
         ...meta,
         settings,
         timer: restoreManualTimerHistory(timer, importedTimerHistory),
         timePlan: mergedTimePlan,
-        // 照抄 clearData：回填收口为 done + 当前版本，避免下一次 RPC 兜底
-        // 触发回填时把刚导入的数据当成需要重扫的历史。
-        backfill: normalizeBackfillStatus({
-          ...previousBackfill,
-          status: 'done',
-          version: BACKFILL_VERSION,
-          scanned: 0,
-          total: 0,
-          tasksWritten: 0,
-          error: null,
-          updatedAt: at,
-          eventId: '',
-          eventKind: '',
-          eventAt: 0,
-          readEventId: '',
-          readAt: 0,
-          clearedAt: at,
-        }),
+        backfill,
       }
 
-      // 合并后 intervals 仍为空（全新空域导入空文件）：照抄 clearData 重开
-      // 一条在线区间，保证在线时长能从当前时刻继续记录。
+      // 仅在合并后仍没有区间时重开，已有的在线区间继续接收心跳。
       if (!hadIntervals && importedIntervals === 0) {
-        const bootId = createRecordId('boot', at)
-        await intervals.put(bootId, {
-          id: bootId,
-          type: ONLINE_INTERVAL,
-          start: at,
-          end: null,
-          lastHeartbeat: at,
-          lastHeartbeatUptime: uptimeMs(),
-          ...EMPTY_ATTRIBUTION,
-          approximate: false,
-          source: 'live',
-        })
+        const bootId = await openOnlineInterval(at, at)
         presenceByClient.clear()
         nextMeta.currentBootId = bootId
         nextMeta.lastHeartbeat = at
