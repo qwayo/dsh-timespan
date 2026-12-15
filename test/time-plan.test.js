@@ -140,6 +140,22 @@ test('时钟回拨后，先查询将来生效的安排不会漏掉其他安排�
   ])
 })
 
+test('按安排查找先匹配标识，检查重叠仍先比较日期', () => {
+  const now = at(1)
+  const plan = applyTimePlanAction(create(), once('2026-12-03'), now, () => 'b')
+  const edit = { ...weekly, id: 'a', title: '写作' }
+  const item = { scheduleId: 'b', date: { toString: null }, title: '读书', startTime: '10:00', endTime: '11:00' }
+  const raw = { ...plan, items: [item] }
+  assert.throws(() => parseTimePlan(raw), { code: 'INVALID_INPUT', message: '计划数据无效' })
+  assert.deepEqual(getPlanSchedules(raw, now), getPlanSchedules(plan, now))
+  assert.deepEqual(applyTimePlanAction(raw, edit, now).schedules, applyTimePlanAction(plan, edit, now).schedules)
+  assert.throws(() => checkPlanOverlap(raw, weekly, now), TypeError)
+
+  const bothWeekly = applyTimePlanAction(raw, { ...weekly, id: 'b' }, now)
+  assert.throws(() => getPlanSchedules(bothWeekly, now), TypeError)
+  assert.throws(() => applyTimePlanAction(bothWeekly, { ...weekly, id: 'b' }, now), TypeError)
+})
+
 test('报告按本地周期和日期统计，未来与取消不计入完成率', () => {
   let plan = create()
   plan = toggle(plan, at(1), '2026-12-01', true)

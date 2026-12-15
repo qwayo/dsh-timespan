@@ -64,6 +64,15 @@ function itemEntries(plan) {
   return plan.items.map((item) => [dateItemKey(item.scheduleId, item.date), item])
 }
 
+function countsFrom(items, from) {
+  const counts = new Map()
+  for (const { scheduleId, date } of items) {
+    if (typeof scheduleId !== 'string' || typeof date !== 'string') return null
+    if (date >= from) counts.set(scheduleId, (counts.get(scheduleId) ?? 0) + 1)
+  }
+  return counts
+}
+
 function itemIndex(plan) {
   const records = new Map(itemEntries(plan))
   let countedFrom
@@ -75,15 +84,21 @@ function itemIndex(plan) {
     weeklySearchDays(from, ...scheduleIds) {
       // 连续查询同一起始日期时复用计数。时钟回拨后，有些安排要从将来生效的版本算起。
       if (countedFrom !== from) {
-        counts = new Map()
-        for (const { scheduleId, date } of plan.items) {
-          if (date >= from) counts.set(scheduleId, (counts.get(scheduleId) ?? 0) + 1)
-        }
+        counts = countsFrom(plan.items, from)
         countedFrom = from
       }
-      // 每周至少一次。编辑时双方都可能有单次取消或提前完成，每条多留一周。
       let exceptions = 0
-      for (const id of scheduleIds) exceptions += counts.get(id) ?? 0
+      if (counts) {
+        for (const id of scheduleIds) exceptions += counts.get(id) ?? 0
+      } else {
+        // 未经解析的输入保留原比较顺序，避免单个安排的查找转换无关日期。
+        const [id, editedId] = scheduleIds
+        const matches = scheduleIds.length === 1
+          ? (item) => item.scheduleId === id && item.date >= from
+          : (item) => item.date >= from && (item.scheduleId === id || item.scheduleId === editedId)
+        exceptions = plan.items.filter(matches).length
+      }
+      // 每周至少一次。编辑时双方都可能有单次取消或提前完成，每条多留一周。
       return 7 * (exceptions + 2)
     },
     replace(items, result) {
