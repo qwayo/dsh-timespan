@@ -66,9 +66,25 @@ function itemEntries(plan) {
 
 function itemIndex(plan) {
   const records = new Map(itemEntries(plan))
+  let countedFrom
+  let counts
   return {
     get(scheduleId, date) {
       return records.get(dateItemKey(scheduleId, date))
+    },
+    weeklySearchDays(from, ...scheduleIds) {
+      // 连续查询同一起始日期时复用计数。时钟回拨后，有些安排要从将来生效的版本算起。
+      if (countedFrom !== from) {
+        counts = new Map()
+        for (const { scheduleId, date } of plan.items) {
+          if (date >= from) counts.set(scheduleId, (counts.get(scheduleId) ?? 0) + 1)
+        }
+        countedFrom = from
+      }
+      // 每周至少一次。编辑时双方都可能有单次取消或提前完成，每条多留一周。
+      let exceptions = 0
+      for (const id of scheduleIds) exceptions += counts.get(id) ?? 0
+      return 7 * (exceptions + 2)
     },
     replace(items, result) {
       if (!items.length) return plan
@@ -228,16 +244,15 @@ export function getPlanToday(plan, at) {
   return { now: at, date: day.dateKey, items, nextCheckAt }
 }
 
-function nextDateFor(plan, schedule, at, index) {
+function nextDateFor(schedule, at, index) {
   const latest = schedule.versions.at(-1)
   if (latest.stopped) return null
   if (latest.repeat === 'once') {
     return itemOn(schedule, latest.date, at, index)?.status === 'upcoming' ? latest.date : null
   }
-  // 一周至少有一次。多出来的周数只需覆盖被单次取消或提前完成的日期。
   const start = dateKey(Math.max(at, latest.effectiveAt))
-  const exceptions = plan.items.filter((item) => item.scheduleId === schedule.id && item.date >= start).length
-  for (let offset = 0; offset < 7 * (exceptions + 2); offset += 1) {
+  const days = index.weeklySearchDays(start, schedule.id)
+  for (let offset = 0; offset < days; offset += 1) {
     const date = dayAfter(start, offset)
     if (itemOn(schedule, date, at, index)?.status === 'upcoming') return date
   }
@@ -248,7 +263,7 @@ export function getPlanSchedules(plan, at) {
   const index = itemIndex(plan)
   const schedules = []
   for (const schedule of plan.schedules) {
-    const nextDate = nextDateFor(plan, schedule, at, index)
+    const nextDate = nextDateFor(schedule, at, index)
     if (!nextDate) continue
     schedules.push({ id: schedule.id, ...scheduleFields(schedule.versions.at(-1)), nextDate })
   }
@@ -333,10 +348,9 @@ export function checkPlanOverlap(plan, input, at) {
         if (version.effectiveAt > at) anchors.add(dateKey(version.effectiveAt))
       }
       if (hasWeekly) {
-        const otherItems = plan.items.filter((item) => item.date >= today &&
-          (item.scheduleId === other.id || item.scheduleId === input.id)).length
+        const days = index.weeklySearchDays(today, other.id, input.id)
         for (const anchor of anchors) {
-          for (let offset = 0; offset < 7 * (otherItems + 2); offset += 1) candidates.add(dayAfter(anchor, offset))
+          for (let offset = 0; offset < days; offset += 1) candidates.add(dayAfter(anchor, offset))
         }
       }
     }
@@ -384,9 +398,9 @@ export function addTimePlanSchedule(plan, input, at, newId) {
   return { next, result: { status: 'created', schedule: { id: created.id, ...scheduleFields(created.versions[0]) } } }
 }
 
-function requireEditablePlan(plan, schedule, at, index) {
+function requireEditablePlan(schedule, at, index) {
   if (!schedule) fail('NOT_FOUND', '安排不存在')
-  if (at < schedule.versions.at(-1).effectiveAt || !nextDateFor(plan, schedule, at, index)) {
+  if (at < schedule.versions.at(-1).effectiveAt || !nextDateFor(schedule, at, index)) {
     fail('ITEM_LOCKED', '该安排已无法修改')
   }
 }
@@ -402,7 +416,7 @@ export function applyTimePlanAction(plan, input, at, newId) {
     const version = draftVersion(input, at)
     if (input.id !== undefined) {
       const schedule = plan.schedules.find((row) => row.id === input.id)
-      requireEditablePlan(plan, schedule, at, index)
+      requireEditablePlan(schedule, at, index)
       return { ...plan, schedules: plan.schedules.map((row) => row === schedule ? { ...schedule, versions: [...schedule.versions, version] } : row) }
     }
     const id = newId()
@@ -417,7 +431,7 @@ export function applyTimePlanAction(plan, input, at, newId) {
     const latest = schedule.versions.at(-1)
     if (latest.stopped) return plan
     if (latest.repeat !== 'weekly') fail('ITEM_LOCKED', '此安排只执行一次')
-    requireEditablePlan(plan, schedule, at, index)
+    requireEditablePlan(schedule, at, index)
     const stopped = { ...latest, effectiveAt: at, stopped: true }
     return { ...plan, schedules: plan.schedules.map((row) => row === schedule ? { ...schedule, versions: [...schedule.versions, stopped] } : row) }
   }

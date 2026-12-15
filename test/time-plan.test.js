@@ -110,6 +110,36 @@ test('只提示实际产生的重叠，且纳入正在进行中的时段', () =>
   assert.equal(checkPlanOverlap(plan, { ...started, startTime: '11:00' }, time).overlaps.length, 0)
 })
 
+test('重复安排跨过连续多周的完成和取消，编辑时考虑双方的计划事项', () => {
+  const tuesday = { ...weekly, weekdays: [2] }
+  const now = at(1, 9)
+  let plan = create(tuesday)
+  plan = applyTimePlanAction(plan, { ...tuesday, title: '写作' }, at(1), () => 'b')
+  plan = toggle(plan, now, '2026-12-01', true)
+  for (const [scheduleId, date] of [['a', '2026-12-08'], ['a', '2026-12-15'], ['b', '2026-12-22'], ['b', '2026-12-29']]) {
+    plan = applyTimePlanAction(plan, { action: 'cancel', scheduleId, date }, now)
+  }
+
+  assert.deepEqual(getPlanSchedules(plan, now).schedules.map(({ id, nextDate }) => [id, nextDate]), [
+    ['b', '2026-12-01'], ['a', '2026-12-22'],
+  ])
+  assert.deepEqual(checkPlanOverlap(plan, { ...tuesday, id: 'a' }, now).overlaps, [
+    { scheduleId: 'b', title: '写作', date: '2027-01-05', startTime: '10:00', endTime: '11:00' },
+  ])
+})
+
+test('时钟回拨后，先查询将来生效的安排不会漏掉其他安排较早的取消', () => {
+  const tuesday = { ...weekly, weekdays: [2] }
+  let plan = applyTimePlanAction(emptyTimePlan(), tuesday, at(23), () => 'future')
+  plan = applyTimePlanAction(plan, tuesday, at(1), () => 'a')
+  for (const date of ['2026-12-01', '2026-12-08', '2026-12-15']) {
+    plan = applyTimePlanAction(plan, { action: 'cancel', scheduleId: 'a', date }, at(1))
+  }
+  assert.deepEqual(getPlanSchedules(plan, at(1)).schedules.map(({ id, nextDate }) => [id, nextDate]), [
+    ['a', '2026-12-22'], ['future', '2026-12-29'],
+  ])
+})
+
 test('报告按本地周期和日期统计，未来与取消不计入完成率', () => {
   let plan = create()
   plan = toggle(plan, at(1), '2026-12-01', true)
