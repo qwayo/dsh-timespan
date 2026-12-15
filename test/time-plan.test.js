@@ -45,6 +45,30 @@ test('认领仅覆盖当前时段，跳过提前完成的事项，同一事项�
   assert.equal(getPlanToday(first.plan, at(3, 11)).items[0].status, 'missed')
 })
 
+test('批量认领按时段顺序替换当天事项，保留同一安排其他日期的记录', () => {
+  let plan = claimPlanReminders(create(), at(1, 10)).plan
+  plan = applyTimePlanAction(plan, { action: 'cancel', scheduleId: 'a', date: '2026-12-03' }, at(2))
+  const kept = plan.items
+  const date = '2026-12-02'
+  plan = toggle(plan, at(2, 8), date, true)
+  plan = toggle(plan, at(2, 8), date, false)
+  plan = applyTimePlanAction(plan, { ...weekly, id: 'a', title: '写作' }, at(2, 9))
+  plan = applyTimePlanAction(plan, { ...weekly, title: '晨练', startTime: '09:30' }, at(2, 9), () => 'b')
+
+  const before = structuredClone(plan)
+  const first = claimPlanReminders(plan, at(2, 10))
+  assert.deepEqual(plan, before)
+  assert.deepEqual(first.items.map((item) => item.scheduleId), ['b', 'a'])
+  assert.deepEqual(first.plan.items, [
+    ...kept,
+    { scheduleId: 'b', date, title: '晨练', startTime: '09:30', endTime: '11:00', claimed: true },
+    { scheduleId: 'a', date, title: '写作', startTime: '10:00', endTime: '11:00', claimed: true },
+  ])
+  const retry = claimPlanReminders(first.plan, at(2, 10, 1))
+  assert.deepEqual(retry.items, [])
+  assert.strictEqual(retry.plan, first.plan)
+})
+
 test('提前完成、补勾及撤销只允许在事项当天', () => {
   let plan = create()
   plan = toggle(plan, at(2), '2026-12-02', true)

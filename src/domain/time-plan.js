@@ -61,7 +61,29 @@ function dateItemKey(scheduleId, date) {
 }
 
 function itemIndex(plan) {
-  return new Map(plan.items.map((item) => [dateItemKey(item.scheduleId, item.date), item]))
+  const entries = plan.items.map((item) => [dateItemKey(item.scheduleId, item.date), item])
+  const records = new Map(entries)
+  return {
+    get(scheduleId, date) {
+      return records.get(dateItemKey(scheduleId, date))
+    },
+    replace(items, result) {
+      if (!items.length) return plan
+      const updates = new Map()
+      for (const { scheduleId, date, title, startTime, endTime } of items) {
+        const key = dateItemKey(scheduleId, date)
+        // 与逐项替换一致，同一事项以最后一次写入的内容和顺序为准。
+        updates.delete(key)
+        updates.set(key, { scheduleId, date, title, startTime, endTime, ...result })
+      }
+      const next = []
+      for (const [key, item] of entries) {
+        if (!updates.has(key)) next.push(item)
+      }
+      for (const item of updates.values()) next.push(item)
+      return { ...plan, items: next }
+    },
+  }
 }
 
 export function emptyTimePlan() {
@@ -134,7 +156,7 @@ export function mergeTimePlans(current, imported) {
   }
   const index = itemIndex(merged)
   for (const item of incoming.items) {
-    if (!ids.has(item.scheduleId) || index.has(dateItemKey(item.scheduleId, item.date))) continue
+    if (!ids.has(item.scheduleId) || index.get(item.scheduleId, item.date)) continue
     const local = localSchedules.get(item.scheduleId)
     if (local) {
       const slot = versionOn(local, item.date)
@@ -170,7 +192,7 @@ function slotBounds(date, { startTime, endTime }) {
 }
 
 function itemOn(schedule, date, at, index) {
-  const saved = index.get(dateItemKey(schedule.id, date))
+  const saved = index.get(schedule.id, date)
   const slot = saved && !saved.followSchedule ? saved : versionOn(schedule, date)
   if (!slot) return null
   const { startAt, endAt } = slotBounds(date, slot)
@@ -364,13 +386,6 @@ function requireEditablePlan(plan, schedule, at, index) {
   }
 }
 
-function replaceRecord(plan, item, result) {
-  const record = { scheduleId: item.scheduleId, date: item.date, title: item.title,
-    startTime: item.startTime, endTime: item.endTime, ...result }
-  const key = dateItemKey(item.scheduleId, item.date)
-  return { ...plan, items: [...plan.items.filter((row) => dateItemKey(row.scheduleId, row.date) !== key), record] }
-}
-
 /** 返回同一对象表示确认操作已生效，调用方可以跳过写盘。 */
 export function applyTimePlanAction(plan, input, at, newId) {
   const action = input?.action
@@ -408,20 +423,21 @@ export function applyTimePlanAction(plan, input, at, newId) {
   if (action === 'cancel') {
     if (item.status === 'canceled') return plan
     if (item.status !== 'upcoming') fail('ITEM_LOCKED', '该事项无法取消')
-    return replaceRecord(plan, item, { canceled: true })
+    return index.replace([item], { canceled: true })
   }
 
   if (typeof input.completed !== 'boolean') fail('INVALID_INPUT', '完成状态无效')
   if (input.date !== dateKey(at) || item.status === 'canceled') fail('ITEM_LOCKED', '该事项无法修改')
   if ((item.status === 'completed') === input.completed) return plan
-  const claimed = index.get(dateItemKey(item.scheduleId, item.date))?.claimed === true
+  const claimed = index.get(item.scheduleId, item.date)?.claimed === true
   // 保留撤销本身以便备份去重。提前撤销后，名称和时间重新跟随安排。
   const followSchedule = !input.completed && !claimed && at < item.startAt
-  return replaceRecord(plan, item, { completed: input.completed, claimed, followSchedule })
+  return index.replace([item], { completed: input.completed, claimed, followSchedule })
 }
 
 export function claimPlanReminders(plan, at) {
-  const items = getPlanToday(plan, at).items.filter((item) => item.reminderPending)
-  const next = items.reduce((current, item) => replaceRecord(current, item, { claimed: true }), plan)
-  return { plan: next, items }
+  const date = dateKey(at)
+  const index = itemIndex(plan)
+  const items = itemsOn(plan, date, at, index).filter((item) => item.reminderPending)
+  return { plan: index.replace(items, { claimed: true }), items }
 }
