@@ -2,7 +2,14 @@ node_modules/
 .dsh-write-probe
 .scratch
 skills-lock.json
+
+# 仅纳入项目根目录的 TimeSpan 验证技能
 .agents
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/verify-dsh-timespan/
 
 # 凭据与密钥：任何情况下都不进仓库
 .env
