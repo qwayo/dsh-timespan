@@ -25,7 +25,7 @@ export function createAnalysisService({ ctx, service, clock = Date }) {
     const signal = AbortSignal.any([lifetime.signal, jobSignal, timeout.signal])
     const timer = setTimeout(() => timeout.abort(), MODEL_CATALOG_TIMEOUT_MS)
     try {
-      const catalog = await waitForAnalysisRead(() => ctx.get('sessionController')?.modelCatalog(), signal)
+      const catalog = await waitForAnalysisRead(() => readModelCatalog(ctx), signal)
       if (!Array.isArray(catalog?.groups) || !Array.isArray(catalog.routableProviders) || !Array.isArray(catalog.failures)) {
         throw new Error('模型目录格式无效')
       }
@@ -100,6 +100,7 @@ export function createAnalysisService({ ctx, service, clock = Date }) {
       requireCatalogModel(catalog, request)
       const llm = ctx.get('llm')
       const sessions = ctx.get('sessions')
+      const sessionData = ctx.get('sessionData')
       const query = ctx.get('sessionQuery')
       if (typeof llm?.prepareCall !== 'function' || typeof sessions?.prepare !== 'function') {
         throw new AnalysisError('host-unavailable', 'DSH 当前无法生成可重放的分析报告')
@@ -120,7 +121,7 @@ export function createAnalysisService({ ctx, service, clock = Date }) {
       ensureCurrent(job)
       state = { ...state, phase: 'generating' }
       const replayed = await recordAnalysisRequest({
-        sessions, service, id, request, data, prepared, generation: input.dataGeneration, byteLimit, signal,
+        sessions, sessionData, service, id, request, data, prepared, generation: input.dataGeneration, byteLimit, signal,
       })
       ensureCurrent(job)
       stage = 'generation-failed'
@@ -195,6 +196,15 @@ export function createAnalysisService({ ctx, service, clock = Date }) {
   }
 
   return { modelCatalog, getState, start, cancel, clear, close }
+}
+
+/** DSH 0.2.3 起模型目录迁到 modelController.catalog()；旧宿主仍挂在 sessionController.modelCatalog()。 */
+function readModelCatalog(ctx) {
+  const modelController = ctx.get('modelController')
+  if (typeof modelController?.catalog === 'function') return modelController.catalog()
+  const sessionController = ctx.get('sessionController')
+  if (typeof sessionController?.modelCatalog === 'function') return sessionController.modelCatalog()
+  throw new Error('模型目录服务不可用')
 }
 
 function requireCatalogModel(catalog, { provider, model }) {

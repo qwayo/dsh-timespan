@@ -62,7 +62,7 @@ export async function prepareAnalysisCall(llm, { provider, model }, signal) {
  * 写入发送点的真实 DSH 会话前缀，再从持久副本重放精确请求。离线 prepare
  * 只构造会话，既不登记会话，也不会发出普通任务的 session/event。
  */
-export async function recordAnalysisRequest({ sessions, service, id, request, data, prepared, generation, byteLimit, signal }) {
+export async function recordAnalysisRequest({ sessions, sessionData, service, id, request, data, prepared, generation, byteLimit, signal }) {
   const body = JSON.stringify(data)
   if (Buffer.byteLength(body, 'utf8') > byteLimit) {
     throw new AnalysisError('model-unavailable', '所选分析模型的上下文容量不足以接收统计快照')
@@ -85,26 +85,59 @@ export async function recordAnalysisRequest({ sessions, service, id, request, da
 
   try {
     // 写前校验 Log 也能被宿主重放。持久化后再次校验，实际 dispatch 只使用读回数据。
-    replay(sessions, log, log, header, messages)
+    replay(sessions, sessionData, log, log, header, messages)
     signal.throwIfAborted()
     await service.saveAnalysisRequest(log, { generation, signal })
     signal.throwIfAborted()
-    return replay(sessions, service.getAnalysisRequest(id), log, header, messages)
+    return replay(sessions, sessionData, service.getAnalysisRequest(id), log, header, messages)
   } catch {
     signal.throwIfAborted()
     throw new AnalysisError('save-failed', '分析请求日志无法保存或重放')
   }
 }
 
-function replay(sessions, stored, expected, header, messages) {
+function replay(sessions, sessionData, stored, expected, header, messages) {
   if (!isDeepStrictEqual(stored, expected)) throw new Error('模型请求日志与准备内容不一致')
-  const session = sessions.prepare(stored.id, { seed: stored.events, meta: { createdAt: stored.events[0].time } })
+  const session = prepareReplaySession(sessions, sessionData, stored)
   const storedHeader = session.requestHeader()
   const storedMessages = session.deriveMessages()
   if (!isDeepStrictEqual(storedHeader, header) || !isDeepStrictEqual(storedMessages, messages)) {
     throw new Error('重放后的模型请求与准备内容不一致')
   }
   return { config: storedHeader.config, messages: Object.freeze(storedMessages) }
+}
+
+/**
+ * DSH 0.2.3 起 `SessionStore.prepare` 接收可写 `SessionData` 与构造模式，
+ * 不再接受旧的 `(id, { seed, meta })` 重载。这里用纯内存数据承载请求前缀，
+ * 不创建存储、不发布会话；旧宿主仍走原重载。
+ */
+function prepareReplaySession(sessions, sessionData, stored) {
+  if (typeof sessionData?.getState === 'function') {
+    return sessions.prepare(createReplaySessionData(sessionData, stored), { mode: 'create' })
+  }
+  return sessions.prepare(stored.id, { seed: stored.events, meta: { createdAt: stored.events[0].time } })
+}
+
+/** 仅供 `sessions.prepare` 构造和重放的内存 SessionData。 */
+function createReplaySessionData(sessionData, stored) {
+  const events = [...stored.events]
+  const data = {
+    header: { version: 4, id: stored.id, createdAt: stored.events[0].time, isSeeded: false },
+    inheritedEventCount: 0,
+    get seq() { return events.length },
+    get isEmpty() { return events.length === 0 },
+    snapshotEvents(from = 0, to = events.length) { return events.slice(from, to) },
+    eventAt(seq) { return events[seq] },
+    readEvents(from = 0, to = events.length) { return Promise.resolve(events.slice(from, to)) },
+    append(next) { events.push(...next) },
+    getState(key) { return sessionData.getState(data, key) },
+    getStates(keys) { return sessionData.getStates(data, keys) },
+    readonlyView() { return data },
+    flush: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  }
+  return data
 }
 
 export async function generateReportContent(prepared, replayed, sources, id, signal) {

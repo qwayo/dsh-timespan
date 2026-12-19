@@ -251,6 +251,15 @@ test('所选模型失效时保留原报告和原选择，不使用 DSH 默认模
   assert.deepEqual(harness.order, [])
 })
 
+test('旧宿主仍从 sessionController.modelCatalog 读取目录并重放请求', async () => {
+  const harness = createHarness({ legacy: true })
+  assert.deepEqual(await harness.analysis.modelCatalog(), CATALOG)
+  harness.analysis.start({ period: 'day' })
+  const result = await stateUntil(harness.analysis, 'succeeded')
+  assert.equal(result.reports.day.summary, '本次分析')
+  assert.deepEqual(harness.order, ['save-request', 'read-request', 'model', 'save-report'])
+})
+
 test('模型目录迟迟未返回时，取消后卸载能收尾且没有后续读取或写入', async () => {
   const started = deferred()
   const catalog = deferred()
@@ -543,7 +552,7 @@ function createHarness({
     if (!Object.hasOwn(snapshots, id)) throw new Error('会话无法读取')
     return structuredClone(snapshots[id])
   },
-  chunks = () => reportChunks(result), requestWriteFailure, tamperedRequest, reportWriteFailure,
+  chunks = () => reportChunks(result), requestWriteFailure, tamperedRequest, reportWriteFailure, legacy = false,
 } = {}) {
   let generation = 0
   let request
@@ -598,7 +607,16 @@ function createHarness({
   const ctx = {
     get(name) {
       return {
-        sessionController: { modelCatalog: catalog },
+        modelController: legacy ? undefined : { catalog },
+        sessionController: legacy ? { modelCatalog: catalog } : undefined,
+        sessionData: legacy ? undefined : {
+          getState(data, key) {
+            if (key !== 'requestHeader') return undefined
+            const headerEvent = data.snapshotEvents().findLast((event) => event.type === 'request/header')
+            return { value: headerEvent?.data.header ?? null, meta: { error: false } }
+          },
+          getStates() { return { asOfSeq: -1, states: {}, meta: {} } },
+        },
         sessionQuery: {
           listSessions: directory,
           async readSession(id) {
@@ -606,12 +624,38 @@ function createHarness({
             return readSnapshot(id)
           },
         },
-        sessions: {
-          prepare(_id, { seed }) {
+        sessions: legacy ? {
+          prepare(id, { seed, meta }) {
+            assert.equal(typeof id, 'string')
+            assert.equal(meta.createdAt, TO)
             assert.deepEqual(seed.map((event) => event.type), [
               'turn/start', 'step/start', 'system/message', 'user/message', 'request/header',
             ])
             return { requestHeader: () => seed[4].data.header, deriveMessages: () => [seed[2].data.message, seed[3].data] }
+          },
+        } : {
+          prepare(data, options) {
+            assert.equal(options.mode, 'create')
+            assert.equal(data.header.isSeeded, false)
+            assert.equal(data.inheritedEventCount, 0)
+            const events = data.snapshotEvents()
+            assert.deepEqual(events.map((event) => event.type), [
+              'turn/start', 'step/start', 'system/message', 'user/message', 'request/header',
+            ])
+            // 真实 Session 构造会在末尾追加 session/end-seed，内存数据必须可写。
+            data.append([{ type: 'session/end-seed', seq: events.length, time: FROM, data: {} }])
+            return {
+              requestHeader() {
+                const entry = data.getState('requestHeader')
+                if (entry?.meta?.error) throw entry.error
+                return entry?.value ?? undefined
+              },
+              deriveMessages() {
+                return data.snapshotEvents()
+                  .filter((event) => event.type === 'system/message' || event.type === 'user/message')
+                  .map((event) => event.type === 'system/message' ? event.data.message : event.data)
+              },
+            }
           },
         },
         llm: {
