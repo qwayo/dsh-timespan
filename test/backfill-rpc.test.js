@@ -253,3 +253,78 @@ test('回填 RPC：markBackfillRead 拒绝缺少 eventId 的载荷', async () =>
     if (cleanup) await cleanup()
   }
 })
+
+test('回填 RPC：工作区归属兼容 DSH 0.4 的默认环境目录', async (t) => {
+  const now = Date.now()
+  const dayStart = new Date().setHours(0, 0, 0, 0)
+  const nextDay = new Date(dayStart)
+  nextDay.setDate(nextDay.getDate() + 1)
+  if (now - dayStart < 3000 || nextDay.getTime() - now < 3000) return t.skip('跨日边界等待下一次运行')
+  const start = now - 2000
+
+  let route
+  let cleanup
+  const domain = createMemoryDomain()
+  const reader = {
+    listSessions: async () => [{ header: { id: 'cwd-session' }, persisted: true, live: false }],
+    readSession: async (id) => ({
+      session: { id, cwd: 'E:\\Work\\Project' },
+      inheritedEventCount: 0,
+      events: [
+        { seq: 0, type: 'turn/start', time: start, data: { turn: 1 } },
+        { seq: 1, type: 'turn/end', time: start + 1000, data: { turn: 1, reason: { kind: 'completed' } } },
+      ],
+    }),
+  }
+  // DSH 0.4 的 Workspace 不再直接带 path，目录改由默认环境的 mainDirectory 提供。
+  const workspaceRegistry = {
+    list: () => [{ id: 'ws-dsh04', title: '环境工作区', defaultEnvironmentId: 'env-1', sessionIds: [] }],
+    environments: {
+      mainDirectory: (environmentId) => {
+        assert.equal(environmentId, 'env-1')
+        return 'e:/work/project/'
+      },
+    },
+  }
+  const connection = { fetch: { register: (value) => { route = value; return () => {} } } }
+  const ctxBase = {
+    storageDomain: { open: async () => domain },
+    timer: { interval: () => () => {} },
+    tools: { register: () => () => {} },
+    get: (name) => {
+      if (name === 'connection') return connection
+      if (name === 'sessionQuery') return reader
+      if (name === 'workspaceRegistry') return workspaceRegistry
+      return undefined
+    },
+    on: () => () => {},
+    effect: (fn) => { cleanup = fn() },
+  }
+  try {
+    await apply(ctxBase)
+    const call = async (method, payload = {}) => {
+      const response = await route.fetch(new Request('http://isolated/api/dsh-timespan', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'isolated-workspace',
+          payload: { method, payload } }),
+      }))
+      const envelope = await response.json()
+      assert.equal(envelope.result.ok, true, `${method} 调用失败：${JSON.stringify(envelope.result)}`)
+      return envelope.result.value
+    }
+    let stats = await call('queryStats', { period: 'day', view: 'dashboard' })
+    for (let tick = 0; tick < 100 && stats.backfill.status !== 'done'; tick++) {
+      await new Promise((resolve) => setImmediate(resolve))
+      stats = await call('queryStats', { period: 'day', view: 'dashboard' })
+    }
+    assert.equal(stats.backfill.status, 'done')
+    assert.equal(stats.taskCount, 1)
+    const workspace = stats.workspaces.find((row) => row.workspaceId === 'ws-dsh04')
+    assert.ok(workspace, '按默认环境目录归属到工作区')
+    assert.equal(workspace.workspaceTitle, '环境工作区')
+    assert.equal(workspace.taskCount, 1)
+  } finally {
+    if (cleanup) await cleanup()
+  }
+})
