@@ -16,7 +16,7 @@ import { registerTimespanCommand } from './src/host/command.js'
 import { createAnalysisService } from './src/host/analysis.js'
 
 export const name = 'dsh-timespan'
-export const inject = ['storageDomain', 'timer', 'connection', 'tools']
+export const inject = ['storageDomain', 'std:timer', 'connection', 'tools']
 
 const HEARTBEAT_MS = 30_000
 
@@ -167,9 +167,22 @@ export async function apply(ctx) {
       if (bySession !== undefined) return bySession
       const cwd = normalizePath(session?.header?.cwd)
       if (cwd === null) return null
-      return workspaces.find((workspace) => normalizePath(workspace.path) === cwd) ?? null
+      return workspaces.find((workspace) => normalizePath(workspaceDirectory(registry, workspace)) === cwd) ?? null
     } catch {
       // 归属解析失败不应阻断任务记录本身。
+      return null
+    }
+  }
+
+  /** DSH 0.4 起 Workspace 不再直接带 path，目录改由默认环境的 mainDirectory 提供。 */
+  function workspaceDirectory(registry, workspace) {
+    if (typeof workspace?.path === 'string' && workspace.path.length > 0) return workspace.path
+    const environments = registry.environments
+    if (environments === undefined || environments === null || typeof environments.mainDirectory !== 'function') return null
+    if (typeof workspace?.defaultEnvironmentId !== 'string' || workspace.defaultEnvironmentId.length === 0) return null
+    try {
+      return environments.mainDirectory(workspace.defaultEnvironmentId)
+    } catch {
       return null
     }
   }
@@ -180,11 +193,11 @@ export async function apply(ctx) {
     await service.start()
     analysis = await createAnalysisService({ ctx, service, clock: systemClock })
 
-    stopHeartbeat = ctx.timer.interval(() => {
+    stopHeartbeat = startHeartbeat(ctx, () => {
       service.recordPresence().catch((error) => {
         console.warn('[dsh-timespan] 在线心跳写入失败：', error)
       })
-    }, HEARTBEAT_MS)
+    })
 
     const removeSessionListener = ctx.on('session/event', (session, event) => {
       enqueueSessionEvent(session, event)
@@ -230,6 +243,19 @@ export async function apply(ctx) {
     if (domain !== undefined) await closeQuietly('关闭存储域', () => domain.close())
     throw error
   }
+}
+
+/** DSH 0.4 起定时器服务键为 `std:timer` 并混入 ctx.interval；旧宿主仍用 ctx.timer。 */
+function startHeartbeat(ctx, callback) {
+  if (typeof ctx.interval === 'function') return ctx.interval(callback, HEARTBEAT_MS)
+  const timer = typeof ctx.get === 'function' ? ctx.get('std:timer') ?? ctx.get('timer') : undefined
+  if (timer !== undefined && timer !== null && typeof timer.interval === 'function') {
+    return timer.interval(callback, HEARTBEAT_MS)
+  }
+  if (ctx.timer !== undefined && ctx.timer !== null && typeof ctx.timer.interval === 'function') {
+    return ctx.timer.interval(callback, HEARTBEAT_MS)
+  }
+  throw new Error('dsh-timespan 需要 std:timer 服务才能启动在线心跳')
 }
 
 /** 工作区路径比较：Windows 大小写不敏感，分隔符与结尾斜杠差异不影响归属。 */
